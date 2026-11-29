@@ -11,6 +11,7 @@
     "start": "node --env-file-if-exists=.env dist/index.js",
     "migrate": "node --env-file-if-exists=.env --import tsx src/migrate.ts",
     "migrate:compiled": "node --env-file-if-exists=.env dist/migrate.js",
+    "test": "node --test --import tsx test/*.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
