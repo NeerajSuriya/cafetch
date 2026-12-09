@@ -39,6 +39,8 @@ export interface ImporterOptions {
   sourceLocationIds?: ReadonlySet<string>;
   approvedPhotoSelections?: ReadonlyMap<string, string>;
   coordinateVerifications?: ReadonlyMap<string, CoordinateVerification>;
+  /** List offset to process, useful for bounded catalogue expansion batches. */
+  startOffset?: number;
   batchSize?: number;
   maxBranches?: number;
   log?: (message: string) => void;
@@ -73,6 +75,7 @@ export class IndiaRestrosImporter {
   private readonly approvedPhotoSelections: ReadonlyMap<string, string>;
   private readonly coordinateVerifications: ReadonlyMap<string, CoordinateVerification>;
   private readonly autoApproveDevelopmentPhotos: boolean;
+  private readonly startOffset: number;
   private readonly batchSize: number;
   private readonly maxBranches: number;
   private readonly log: (message: string) => void;
@@ -90,6 +93,10 @@ export class IndiaRestrosImporter {
     this.approvedPhotoSelections = options.approvedPhotoSelections ?? new Map();
     this.coordinateVerifications = options.coordinateVerifications ?? new Map();
     this.autoApproveDevelopmentPhotos = (process.env.NODE_ENV ?? 'development') === 'development' && this.policy === 'personal-development';
+    this.startOffset = options.startOffset ?? 0;
+    if (!Number.isSafeInteger(this.startOffset) || this.startOffset < 0) {
+      throw new Error('startOffset must be a non-negative integer.');
+    }
     this.batchSize = options.batchSize ?? 50;
     this.maxBranches = options.maxBranches ?? options.sourceLocationIds?.size ?? 50;
     this.log = options.log ?? ((msg) => console.log(`[importer] ${msg}`));
@@ -121,7 +128,7 @@ export class IndiaRestrosImporter {
       this.log('Personal-development import: source URLs are retained and public-release rights are not asserted.');
     }
 
-    let offset = 0;
+    let offset = this.startOffset;
     let hasMore = true;
 
     while (hasMore && result.branchesProcessed < this.maxBranches) {
@@ -392,6 +399,11 @@ export class IndiaRestrosImporter {
         result.branchesCreated++;
 
       }
+
+      await client.query(
+        `UPDATE cafe_branches SET amenities = $1::jsonb, updated_at = now() WHERE id = $2`,
+        [JSON.stringify(mappedBranch.amenities), branchId]
+      );
 
       if (selectedPhotoId && !this.autoApproveDevelopmentPhotos) {
         await client.query(

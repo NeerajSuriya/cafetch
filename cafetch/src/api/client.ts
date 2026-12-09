@@ -31,6 +31,7 @@ export type CafeBranch = {
   costForTwoInr: number | null;
   parkingAvailable: boolean | null;
   openingHours: unknown;
+  amenities: string[];
   editorialSummary: string | null;
   featured: boolean;
   primaryPhoto: CafePhotoSummary | null;

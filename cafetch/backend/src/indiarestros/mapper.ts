@@ -21,6 +21,7 @@ export interface MappedCafeBranch {
   cost_for_two_inr: number | null;
   parking_available: boolean | null;
   opening_hours: unknown | null;
+  amenities: string[];
   catalog_source_name: string;
   catalog_source_location_id: string;
   catalog_source_url: string;
@@ -100,15 +101,18 @@ export function parseHours(rawHours: string | undefined): unknown | null {
 
     if (startIdx === -1 || endIdx === -1) continue;
 
-    const closesNextDay = closeTime <= openTime;
+    if (openTime === '24:00') continue;
+    const normalizedOpenTime = openTime.padStart(5, '0');
+    const normalizedCloseTime = closeTime === '24:00' ? '00:00' : closeTime.padStart(5, '0');
+    const closesNextDay = closeTime === '24:00' || normalizedCloseTime <= normalizedOpenTime;
 
     for (let i = startIdx; i <= endIdx; i++) {
       const dayName = days[i];
       if (!dayName) continue;
       if (!dayMap[dayName]) dayMap[dayName] = [];
       dayMap[dayName].push({
-        opens: openTime.padStart(5, '0'),
-        closes: closeTime.padStart(5, '0'),
+        opens: normalizedOpenTime,
+        closes: normalizedCloseTime,
         closesNextDay,
       });
     }
@@ -177,6 +181,7 @@ export function mapRestaurantToBranch(
     cost_for_two_inr: detail.cost_for_two?.v ?? null,
     parking_available: null,
     opening_hours: hours,
+    amenities: [...new Set(detail.amenities ?? [])],
     catalog_source_name: 'indiarestros',
     catalog_source_location_id: detail.id,
     catalog_source_url: detail.url,
@@ -213,6 +218,7 @@ export function mapRestaurantHitToBranch(
     cost_for_two_inr: hit.cost_for_two ?? null,
     parking_available: null,
     opening_hours: hours,
+    amenities: [],
     catalog_source_name: 'indiarestros',
     catalog_source_location_id: hit.id,
     catalog_source_url: hit.url,
