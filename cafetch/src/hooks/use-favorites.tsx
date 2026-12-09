@@ -5,6 +5,7 @@ import type { PropsWithChildren } from 'react';
 const FAVORITES_STORAGE_KEY = 'cafetch.favorite-ids';
 
 type FavoritesContextValue = {
+  favoriteIds: readonly string[];
   hasLoaded: boolean;
   isFavorite: (cafeId: string) => boolean;
   toggleFavorite: (cafeId: string) => void;
@@ -97,6 +98,7 @@ export function FavoritesProvider({ children }: PropsWithChildren) {
 
   const value = useMemo(
     () => ({
+      favoriteIds: [...favoriteIds],
       hasLoaded,
       isFavorite: (cafeId: string) => favoriteIds.has(cafeId),
       toggleFavorite,

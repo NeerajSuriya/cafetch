@@ -28,6 +28,8 @@ const branch = {
   opening_hours: null,
   editorial_summary: 'A calm café.',
   featured: true,
+  primary_photo: { imageUrl: 'https://images.example/primary.jpg', thumbnailUrl: null },
+  editorial_tags: [{ id: '55555555-5555-4555-8555-555555555555', slug: 'cozy', label: 'Cozy' }],
 };
 
 function mockDatabase(handler: (text: string, values?: readonly unknown[]) => unknown[]) {
@@ -69,6 +71,8 @@ test('lists published branches with a consistent pagination envelope', async () 
           openingHours: null,
           editorialSummary: branch.editorial_summary,
           featured: true,
+          primaryPhoto: { imageUrl: 'https://images.example/primary.jpg', thumbnailUrl: null },
+          tags: [{ id: '55555555-5555-4555-8555-555555555555', slug: 'cozy', label: 'Cozy' }],
         },
       ],
       pagination: { page: 1, pageSize: 20, total: '1', totalPages: '1' },
@@ -182,7 +186,7 @@ test('returns 404 for unknown, unpublished, and invalid café branch ids', async
 
 test('returns only approved usable photos and editorial tags for a published branch', async () => {
   const { calls, database } = mockDatabase((text) => {
-    if (text.includes('FROM cafe_photos')) {
+    if (text.includes('SELECT id, image_url, thumbnail_url')) {
       return [
         {
           id: '33333333-3333-4333-8333-333333333333',

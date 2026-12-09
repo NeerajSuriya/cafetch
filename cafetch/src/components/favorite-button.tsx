@@ -12,7 +12,7 @@ const icons = {
 } as const satisfies Record<string, ComponentProps<typeof SymbolView>['name']>;
 
 type FavoriteButtonProps = {
-  cafe: Cafe;
+  cafe: Pick<Cafe, 'id' | 'name'>;
   style?: StyleProp<ViewStyle>;
 };
 

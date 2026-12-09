@@ -1,6 +1,7 @@
 import type { Pool, QueryResultRow } from 'pg';
 import Fastify from 'fastify';
 
+import { registerAdminRoutes } from './admin';
 import { getDatabasePool } from './database';
 
 type Database = Pick<Pool, 'query'>;
@@ -13,6 +14,11 @@ type ListQuery = {
   minRating?: unknown;
   priceLevel?: unknown;
   parking?: unknown;
+};
+
+type PhotoSummary = {
+  imageUrl: string;
+  thumbnailUrl: string | null;
 };
 
 type CafeRow = QueryResultRow & {
@@ -33,6 +39,8 @@ type CafeRow = QueryResultRow & {
   opening_hours: unknown;
   editorial_summary: string | null;
   featured: boolean;
+  primary_photo?: PhotoSummary | null;
+  editorial_tags?: TagRow[] | null;
 };
 
 type PhotoRow = QueryResultRow & {
@@ -82,7 +90,34 @@ const branchSelect = `
     cafe_branches.parking_available,
     cafe_branches.opening_hours,
     cafe_branches.editorial_summary,
-    cafe_branches.featured
+    cafe_branches.featured,
+    (
+      SELECT jsonb_build_object(
+        'imageUrl', cafe_photos.image_url,
+        'thumbnailUrl', cafe_photos.thumbnail_url
+      )
+      FROM cafe_photos
+      WHERE cafe_photos.cafe_branch_id = cafe_branches.id
+        AND cafe_photos.approval_status = 'approved'
+        AND cafe_photos.is_usable = TRUE
+      ORDER BY cafe_photos.is_primary DESC, cafe_photos.position ASC, cafe_photos.id ASC
+      LIMIT 1
+    ) AS primary_photo,
+    (
+      SELECT COALESCE(
+        jsonb_agg(
+          jsonb_build_object(
+            'id', editorial_tags.id,
+            'slug', editorial_tags.slug,
+            'label', editorial_tags.label
+          ) ORDER BY editorial_tags.label ASC, editorial_tags.id ASC
+        ),
+        '[]'::jsonb
+      )
+      FROM cafe_branch_tags
+      INNER JOIN editorial_tags ON editorial_tags.id = cafe_branch_tags.editorial_tag_id
+      WHERE cafe_branch_tags.cafe_branch_id = cafe_branches.id
+    ) AS editorial_tags
   FROM cafe_branches
   INNER JOIN cafes ON cafes.id = cafe_branches.cafe_id
 `;
@@ -198,6 +233,8 @@ function toCafeBranch(row: CafeRow) {
     openingHours: row.opening_hours,
     editorialSummary: row.editorial_summary,
     featured: row.featured,
+    primaryPhoto: row.primary_photo ?? null,
+    tags: row.editorial_tags ?? [],
   };
 }
 
@@ -330,6 +367,8 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
       },
     };
   });
+
+  registerAdminRoutes(app, database);
 
   app.get<{ Params: { id: string } }>('/v1/cafes/:id', async (request, reply) => {
     if (!isUuid(request.params.id)) {

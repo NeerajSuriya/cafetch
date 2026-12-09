@@ -1,31 +1,80 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import type { ComponentProps } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useState, type ComponentProps } from 'react';
+import {
+  Alert,
+  FlatList,
+  Linking,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 
-import { FavoriteButton } from '@/components/favorite-button';
+import { ApiError, api, type CafeDetailResponse } from '@/api/client';
+import { CafeImage } from '@/components/cafe-image';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { ScreenContainer } from '@/components/ui/screen-container';
 import { Surface } from '@/components/ui/surface';
-import { mockCafes } from '@/data/mock-cafes';
+import { MaxContentWidth } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { isCafeOpenNow } from '@/utils/cafe-filters';
 
 const icons = {
   back: { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' },
+  close: { ios: 'xmark', android: 'close', web: 'close' },
   coffee: { ios: 'cup.and.saucer.fill', android: 'coffee', web: 'coffee' },
   star: { ios: 'star.fill', android: 'star', web: 'star' },
   distance: { ios: 'location.fill', android: 'location_on', web: 'location_on' },
   parking: { ios: 'parkingsign.circle.fill', android: 'local_parking', web: 'local_parking' },
-  clock: { ios: 'clock.fill', android: 'schedule', web: 'schedule' },
 } as const satisfies Record<string, ComponentProps<typeof SymbolView>['name']>;
+
+type DetailCafe = CafeDetailResponse['data'];
 
 export default function CafeDetailsScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const cafeId = Array.isArray(id) ? id[0] : id;
-  const cafe = mockCafes.find((item) => item.id === cafeId);
   const theme = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const galleryWidth = Math.min(Math.max(windowWidth - 48, 1), MaxContentWidth - 48);
+  const [cafe, setCafe] = useState<DetailCafe | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<'not-found' | 'request' | null>(null);
+  const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
+  const [fullscreenVisible, setFullscreenVisible] = useState(false);
+
+  const loadCafe = useCallback(async () => {
+    if (!cafeId) {
+      setCafe(null);
+      setError('not-found');
+      setIsLoading(false);
+      return;
+    }
+
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const response = await api.getCafe(cafeId);
+      setCafe(response.data);
+    } catch (requestError) {
+      setCafe(null);
+      setError(requestError instanceof ApiError && requestError.status === 404 ? 'not-found' : 'request');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [cafeId]);
+
+  useEffect(() => {
+    setCurrentPhotoIndex(0);
+    setFullscreenVisible(false);
+    void loadCafe();
+  }, [loadCafe]);
+
   const goBack = () => {
     if (router.canGoBack()) {
       router.back();
@@ -34,7 +83,15 @@ export default function CafeDetailsScreen() {
     }
   };
 
-  if (!cafe) {
+  if (isLoading) {
+    return (
+      <ScreenContainer contentStyle={styles.centeredContent}>
+        <ThemedText type="subtitle">Loading café…</ThemedText>
+      </ScreenContainer>
+    );
+  }
+
+  if (error === 'not-found') {
     return (
       <ScreenContainer contentStyle={styles.centeredContent}>
         <ThemedText type="subtitle">Café not found</ThemedText>
@@ -46,10 +103,31 @@ export default function CafeDetailsScreen() {
     );
   }
 
-  const isOpen = isCafeOpenNow(cafe);
-  const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
-    `${cafe.name}, ${cafe.area}, Chennai`
-  )}`;
+  if (error || !cafe) {
+    return (
+      <ScreenContainer contentStyle={styles.centeredContent}>
+        <ThemedText type="subtitle">Couldn’t load café</ThemedText>
+        <ThemedText type="default" themeColor="textSecondary" style={styles.notFoundCopy}>
+          Check your connection and try again.
+        </ThemedText>
+        <Button label="Retry" onPress={() => void loadCafe()} style={styles.notFoundButton} />
+      </ScreenContainer>
+    );
+  }
+
+  const photos = cafe.photos;
+  const primaryPhoto = photos.find((photo) => photo.isPrimary) ?? photos[0];
+  const safePhotoIndex = Math.min(currentPhotoIndex, Math.max(photos.length - 1, 0));
+  const location = [cafe.address, cafe.area, cafe.city].filter(Boolean).join(', ');
+  const branchLocation = [cafe.branchName, cafe.area, cafe.city].filter(Boolean).join(' · ');
+  const directionsDestination =
+    cafe.latitude !== null && cafe.longitude !== null ? `${cafe.latitude},${cafe.longitude}` : location;
+  const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(directionsDestination)}`;
+
+  const updatePhotoIndex = (event: NativeSyntheticEvent<NativeScrollEvent>, itemWidth: number) => {
+    const nextIndex = Math.round(event.nativeEvent.contentOffset.x / itemWidth);
+    setCurrentPhotoIndex(Math.max(0, Math.min(nextIndex, photos.length - 1)));
+  };
 
   const openDirections = async () => {
     try {
@@ -77,81 +155,150 @@ export default function CafeDetailsScreen() {
 
         <Surface style={styles.hero}>
           <View style={[styles.heroArtwork, { backgroundColor: theme.backgroundSelected }]}>
-            <ThemedText type="small" themeColor="textSecondary" style={styles.eyebrow}>
-              CAFETCH PICK  /  {cafe.area.toUpperCase()}
-            </ThemedText>
-            <ThemedText type="title" style={styles.heroCaption}>
-              {cafe.imagePlaceholder}
-            </ThemedText>
-            <SymbolView name={icons.coffee} size={64} tintColor={theme.accent} />
-            <FavoriteButton cafe={cafe} style={styles.favoriteButton} />
+            {photos.length > 0 ? (
+              <>
+                <FlatList
+                  data={photos}
+                  horizontal
+                  pagingEnabled
+                  initialNumToRender={1}
+                  maxToRenderPerBatch={2}
+                  windowSize={3}
+                  keyExtractor={(photo) => photo.id}
+                  showsHorizontalScrollIndicator={false}
+                  getItemLayout={(_data, index) => ({ length: galleryWidth, offset: galleryWidth * index, index })}
+                  onMomentumScrollEnd={(event) => updatePhotoIndex(event, galleryWidth)}
+                  renderItem={({ item }) => (
+                    <Pressable
+                      accessibilityLabel={`Open photo ${photos.indexOf(item) + 1} of ${photos.length} fullscreen`}
+                      accessibilityRole="button"
+                      onPress={() => setFullscreenVisible(true)}
+                      style={{ width: galleryWidth }}>
+                      <CafeImage
+                        uri={item.thumbnailUrl ?? item.imageUrl}
+                        contentFit="cover"
+                        style={styles.heroImage}
+                      />
+                    </Pressable>
+                  )}
+                />
+                <View pointerEvents="none" style={styles.photoCounter}>
+                  <ThemedText type="small" style={styles.photoCounterText}>
+                    {safePhotoIndex + 1} / {photos.length}
+                  </ThemedText>
+                </View>
+              </>
+            ) : (
+              <CafeImage uri={primaryPhoto?.imageUrl} contentFit="cover" style={styles.heroImage} />
+            )}
           </View>
 
           <View style={styles.heroDetails}>
-            <View style={styles.titleRow}>
-              <View style={styles.titleBlock}>
-                <ThemedText type="title" style={styles.name}>
-                  {cafe.name}
-                </ThemedText>
-                <ThemedText type="default" themeColor="textSecondary">
-                  {cafe.area}, Chennai
-                </ThemedText>
-              </View>
-              <View style={[styles.status, { backgroundColor: isOpen ? theme.backgroundSelected : theme.surface, borderColor: theme.border }]}>
-                <View style={[styles.statusDot, { backgroundColor: isOpen ? theme.accent : theme.textSecondary }]} />
-                <ThemedText type="small">{isOpen ? 'Open now' : 'Closed'}</ThemedText>
-              </View>
+            <View style={styles.titleBlock}>
+              <ThemedText type="title" style={styles.name}>
+                {cafe.cafe.name}
+              </ThemedText>
+              <ThemedText type="default" themeColor="textSecondary">
+                {branchLocation}
+              </ThemedText>
             </View>
 
-            <View style={[styles.stats, { borderColor: theme.border }]}>
-              <DetailStat icon={icons.star} label="Rating" value={cafe.rating.toFixed(1)} themeColor={theme.accent} />
-              <DetailStat icon={icons.coffee} label="Price" value={'₹'.repeat(cafe.priceLevel)} themeColor={theme.accent} />
-              <DetailStat icon={icons.distance} label="Distance" value={`${cafe.distanceKm.toFixed(1)} km`} themeColor={theme.accent} />
-            </View>
-            <ThemedText type="small" themeColor="textSecondary">
-              Based on {cafe.reviewCount} reviews
-            </ThemedText>
+            {cafe.ratingValue !== null || cafe.priceLevel !== null ? (
+              <View style={[styles.stats, { borderColor: theme.border }]}>
+                {cafe.ratingValue !== null ? (
+                  <DetailStat icon={icons.star} label="Rating" value={cafe.ratingValue.toFixed(1)} themeColor={theme.accent} />
+                ) : null}
+                {cafe.priceLevel !== null ? (
+                  <DetailStat icon={icons.coffee} label="Price" value={'₹'.repeat(cafe.priceLevel)} themeColor={theme.accent} />
+                ) : null}
+              </View>
+            ) : null}
+            {cafe.reviewCount !== null ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                Based on {cafe.reviewCount} {cafe.reviewCount === 1 ? 'review' : 'reviews'}
+              </ThemedText>
+            ) : null}
           </View>
         </Surface>
 
-        <View style={styles.section}>
-          <ThemedText type="subtitle" style={styles.sectionTitle}>
-            The vibe
-          </ThemedText>
-          <View style={styles.tags}>
-            {cafe.tags.map((tag) => (
-              <View key={tag} style={[styles.tag, { backgroundColor: theme.backgroundSelected }]}>
-                <ThemedText type="small">{tag}</ThemedText>
+        {cafe.editorialSummary || cafe.tags.length > 0 ? (
+          <View style={styles.section}>
+            <ThemedText type="subtitle" style={styles.sectionTitle}>
+              The vibe
+            </ThemedText>
+            {cafe.editorialSummary ? (
+              <ThemedText type="default" themeColor="textSecondary" style={styles.summary}>
+                {cafe.editorialSummary}
+              </ThemedText>
+            ) : null}
+            {cafe.tags.length > 0 ? (
+              <View style={styles.tags}>
+                {cafe.tags.map((tag) => (
+                  <View key={tag.id} style={[styles.tag, { backgroundColor: theme.backgroundSelected }]}>
+                    <ThemedText type="small">{tag.label}</ThemedText>
+                  </View>
+                ))}
               </View>
-            ))}
+            ) : null}
           </View>
-        </View>
+        ) : null}
 
         <Surface style={styles.infoCard}>
-          <InfoRow
-            icon={icons.parking}
-            title="Parking"
-            detail={cafe.parkingAvailable ? 'Parking available nearby' : 'No dedicated parking'}
-            iconColor={theme.accent}
-          />
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-          <InfoRow
-            icon={icons.clock}
-            title="Opening hours"
-            detail={`Daily · ${cafe.openingHours.opensAt}–${cafe.openingHours.closesAt}`}
-            iconColor={theme.accent}
-          />
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-          <InfoRow
-            icon={icons.distance}
-            title="Location"
-            detail={`${cafe.area}, Chennai`}
-            iconColor={theme.accent}
-          />
+          {cafe.parkingAvailable !== null ? (
+            <>
+              <InfoRow
+                icon={icons.parking}
+                title="Parking"
+                detail={cafe.parkingAvailable ? 'Parking available' : 'No parking available'}
+                iconColor={theme.accent}
+              />
+              <View style={[styles.divider, { backgroundColor: theme.border }]} />
+            </>
+          ) : null}
+          <InfoRow icon={icons.distance} title="Location" detail={location} iconColor={theme.accent} />
         </Surface>
 
         <Button label="Get directions" onPress={() => void openDirections()} style={styles.directionsButton} />
       </ScrollView>
+
+      <Modal
+        visible={fullscreenVisible && photos.length > 0}
+        animationType="fade"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setFullscreenVisible(false)}>
+        <View style={styles.fullscreen}>
+          <Pressable
+            accessibilityLabel="Close photo viewer"
+            accessibilityRole="button"
+            onPress={() => setFullscreenVisible(false)}
+            style={styles.closeButton}>
+            <SymbolView name={icons.close} size={24} tintColor="#FFFFFF" />
+          </Pressable>
+          <FlatList
+            data={photos}
+            horizontal
+            pagingEnabled
+            initialScrollIndex={safePhotoIndex}
+            initialNumToRender={1}
+            maxToRenderPerBatch={2}
+            windowSize={3}
+            keyExtractor={(photo) => `fullscreen-${photo.id}`}
+            showsHorizontalScrollIndicator={false}
+            getItemLayout={(_data, index) => ({ length: windowWidth, offset: windowWidth * index, index })}
+            onMomentumScrollEnd={(event) => updatePhotoIndex(event, windowWidth)}
+            renderItem={({ item }) => (
+              <View style={{ width: windowWidth }}>
+                <CafeImage uri={item.imageUrl} contentFit="contain" style={styles.fullscreenImage} />
+              </View>
+            )}
+          />
+          <View pointerEvents="none" style={styles.fullscreenCounter}>
+            <ThemedText type="small" style={styles.photoCounterText}>
+              {safePhotoIndex + 1} / {photos.length}
+            </ThemedText>
+          </View>
+        </View>
+      </Modal>
     </ScreenContainer>
   );
 }
@@ -233,56 +380,38 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   heroArtwork: {
-    minHeight: 210,
-    padding: 24,
-    justifyContent: 'space-between',
+    aspectRatio: 3 / 2,
+    overflow: 'hidden',
   },
-  favoriteButton: {
+  heroImage: {
+    bottom: 0,
+    left: 0,
     position: 'absolute',
-    top: 18,
-    right: 18,
+    right: 0,
+    top: 0,
   },
-  eyebrow: {
-    fontSize: 10,
-    lineHeight: 14,
-    letterSpacing: 1.1,
+  photoCounter: {
+    position: 'absolute',
+    right: 12,
+    bottom: 12,
+    borderRadius: 14,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    backgroundColor: 'rgba(0, 0, 0, 0.58)',
   },
-  heroCaption: {
-    maxWidth: 290,
-    fontSize: 30,
-    lineHeight: 36,
+  photoCounterText: {
+    color: '#FFFFFF',
   },
   heroDetails: {
     padding: 20,
     gap: 14,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
   titleBlock: {
-    flex: 1,
     gap: 4,
   },
   name: {
     fontSize: 30,
     lineHeight: 36,
-  },
-  status: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
   },
   stats: {
     flexDirection: 'row',
@@ -304,6 +433,9 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 23,
     lineHeight: 30,
+    marginBottom: 12,
+  },
+  summary: {
     marginBottom: 12,
   },
   tags: {
@@ -339,5 +471,35 @@ const styles = StyleSheet.create({
   },
   directionsButton: {
     marginTop: 20,
+  },
+  fullscreen: {
+    flex: 1,
+    backgroundColor: '#000000',
+    justifyContent: 'center',
+  },
+  fullscreenImage: {
+    width: '100%',
+    height: '100%',
+  },
+  closeButton: {
+    position: 'absolute',
+    top: 18,
+    right: 18,
+    zIndex: 1,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.58)',
+  },
+  fullscreenCounter: {
+    position: 'absolute',
+    bottom: 24,
+    alignSelf: 'center',
+    borderRadius: 14,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    backgroundColor: 'rgba(0, 0, 0, 0.58)',
   },
 });
