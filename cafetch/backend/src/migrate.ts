@@ -40,7 +40,14 @@ async function migrate() {
 
   try {
     await client.query('BEGIN');
-    await client.query("SELECT pg_advisory_xact_lock(hashtext('cafetch-schema-migrations'))");
+    await client.query("SET LOCAL lock_timeout = '10s'");
+    await client.query("SET LOCAL statement_timeout = '60s'");
+    const lockResult = await client.query<{ acquired: boolean }>(
+      "SELECT pg_try_advisory_xact_lock(hashtext('cafetch-schema-migrations')) AS acquired"
+    );
+    if (!lockResult.rows[0]?.acquired) {
+      throw new Error('Schema migration lock is already held by another session.');
+    }
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         name TEXT PRIMARY KEY,
@@ -74,9 +81,10 @@ async function migrate() {
     }
 
     await client.query('COMMIT');
-  } catch {
+  } catch (error) {
     await client.query('ROLLBACK');
-    throw new Error('Migration failed. Review database configuration and migration SQL.');
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Migration failed: ${message}`);
   } finally {
     client.release();
   }

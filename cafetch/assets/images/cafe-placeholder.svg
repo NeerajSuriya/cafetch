@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" role="img" aria-labelledby="title desc">
+  <title id="title">Cafetch cafe placeholder</title>
+  <desc id="desc">An original Cafetch illustration of a coffee cup.</desc>
+  <rect width="1200" height="800" fill="#efe7da"/>
+  <circle cx="600" cy="390" r="220" fill="#d9c2a3"/>
+  <path d="M410 330h300v150c0 98-67 160-150 160s-150-62-150-160z" fill="#fffaf2" stroke="#5e4635" stroke-width="18"/>
+  <path d="M710 365h55c65 0 105 42 105 94s-40 94-105 94h-55" fill="none" stroke="#5e4635" stroke-width="18"/>
+  <path d="M500 260c-28-55 50-64 18-120M610 260c-28-55 50-64 18-120M720 260c-28-55 50-64 18-120" fill="none" stroke="#9b7756" stroke-linecap="round" stroke-width="16"/>
+  <text x="600" y="700" fill="#5e4635" font-family="sans-serif" font-size="44" text-anchor="middle">Cafetch</text>
+</svg>

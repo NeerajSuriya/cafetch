@@ -8,6 +8,8 @@ export function getDatabasePool(): Pool {
   if (!pool) {
     pool = new Pool({
       connectionString: requireDatabaseUrl(),
+      connectionTimeoutMillis: 10000,
+      idleTimeoutMillis: 30000,
       max: 5,
     });
   }

@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useState, type ComponentProps } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { CafeCard } from '@/components/cafe-card';
@@ -9,10 +9,17 @@ import { CafeSearchBar } from '@/components/cafe-search-bar';
 import { ThemedText } from '@/components/themed-text';
 import { ScreenContainer } from '@/components/ui/screen-container';
 import { Surface } from '@/components/ui/surface';
-import { mockCafes } from '@/data/mock-cafes';
+import { api } from '@/api/client';
+import {
+  countActiveDiscoverFilters,
+  filterDiscoverCafes,
+  getAvailableAreas,
+  getAvailableEditorialTags,
+  toDiscoverCafe,
+  type DiscoverCafe,
+} from '@/features/discover/cafe-view-model';
 import { useCafeFilters } from '@/hooks/use-cafe-filters';
 import { useTheme } from '@/hooks/use-theme';
-import { countActiveCafeFilters, filterCafes } from '@/utils/cafe-filters';
 
 const icons = {
   arrow: { ios: 'arrow.up.right', android: 'north_east', web: 'north_east' },
@@ -20,24 +27,46 @@ const icons = {
   work: { ios: 'laptopcomputer', android: 'laptop_mac', web: 'laptop_mac' },
   aesthetic: { ios: 'camera.macro', android: 'photo_camera', web: 'photo_camera' },
   outdoor: { ios: 'sun.max.fill', android: 'wb_sunny', web: 'wb_sunny' },
+  date: { ios: 'heart.fill', android: 'favorite', web: 'favorite' },
 } as const satisfies Record<string, ComponentProps<typeof SymbolView>['name']>;
 
-const quickFilters = ['Rating', 'Budget', 'Distance', 'Aesthetic', 'Parking', 'Open now'];
-const popularAreas = ['Anna Nagar', 'Adyar', 'Nungambakkam', 'Besant Nagar'];
-const collections = [
-  { title: 'Cozy', detail: 'Slow down a little', icon: icons.cozy },
-  { title: 'Work-friendly', detail: 'Settle in and focus', icon: icons.work },
-  { title: 'Aesthetic', detail: 'Lovely from every angle', icon: icons.aesthetic },
-  { title: 'Outdoor', detail: 'Coffee in the open air', icon: icons.outdoor },
-];
+const quickFilters = ['Rating', 'Budget', 'Parking'];
+const moodIcons = {
+  cozy: icons.cozy,
+  'work-friendly': icons.work,
+  aesthetic: icons.aesthetic,
+  outdoor: icons.outdoor,
+  'date-spot': icons.date,
+} as const;
 
 export default function ExploreScreen() {
   const theme = useTheme();
   const { filters, setFilters } = useCafeFilters();
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
-  const activeFilterCount = countActiveCafeFilters(filters);
-  const filteredCafes = filterCafes(mockCafes, filters);
-  const aestheticTags = [...new Set(mockCafes.flatMap((cafe) => cafe.tags))].sort();
+  const [cafes, setCafes] = useState<DiscoverCafe[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [hasError, setHasError] = useState(false);
+  const activeFilterCount = countActiveDiscoverFilters(filters);
+  const filteredCafes = filterDiscoverCafes(cafes, filters);
+  const availableAreas = getAvailableAreas(cafes);
+  const availableMoods = getAvailableEditorialTags(cafes);
+  const loadCafes = useCallback(async () => {
+    setIsLoading(true);
+    setHasError(false);
+
+    try {
+      const response = await api.listCafes();
+      setCafes(response.data.map(toDiscoverCafe));
+    } catch {
+      setHasError(true);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCafes();
+  }, [loadCafes]);
 
   return (
     <ScreenContainer>
@@ -90,20 +119,13 @@ export default function ExploreScreen() {
             const selected =
               (filter === 'Rating' && filters.minRating !== null) ||
               (filter === 'Budget' && filters.maxPriceLevel !== null) ||
-              (filter === 'Distance' && filters.maxDistanceKm !== null) ||
-              (filter === 'Aesthetic' && filters.aestheticTags.length > 0) ||
-              (filter === 'Parking' && filters.parkingOnly) ||
-              (filter === 'Open now' && filters.openNow);
+              (filter === 'Parking' && filters.parkingOnly);
             const value =
               filter === 'Rating' && filters.minRating !== null
                 ? ` ${filters.minRating.toFixed(1)}+`
                 : filter === 'Budget' && filters.maxPriceLevel !== null
                   ? ` ${'₹'.repeat(filters.maxPriceLevel)} max`
-                  : filter === 'Distance' && filters.maxDistanceKm !== null
-                    ? ` ≤${filters.maxDistanceKm} km`
-                    : filter === 'Aesthetic' && filters.aestheticTags.length > 0
-                      ? ` ${filters.aestheticTags.length}`
-                      : '';
+                  : '';
 
             return (
               <Pressable
@@ -130,31 +152,70 @@ export default function ExploreScreen() {
           <ThemedText type="subtitle" style={styles.sectionTitle}>
             Popular Areas
           </ThemedText>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.horizontalList}>
-            {popularAreas.map((area, index) => (
-              <Surface key={area} style={styles.areaCard}>
-                <View style={styles.cardTopline}>
-                  <ThemedText type="small" themeColor="accent" style={styles.cardEyebrow}>
-                    0{index + 1}  /  CHENNAI
-                  </ThemedText>
-                  <SymbolView name={icons.arrow} size={16} tintColor={theme.textSecondary} />
-                </View>
-                <ThemedText type="subtitle" style={styles.areaName}>
-                  {area}
-                </ThemedText>
-              </Surface>
-            ))}
-          </ScrollView>
+          {availableAreas.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.horizontalList}>
+              {availableAreas.map((area, index) => (
+                <Pressable
+                  key={area}
+                  accessibilityLabel={`Search cafés in ${area}`}
+                  accessibilityRole="button"
+                  onPress={() => router.push({ pathname: '/search', params: { area } })}
+                  style={({ pressed }) => pressed && styles.pressed}>
+                  <Surface style={styles.areaCard}>
+                    <View style={styles.cardTopline}>
+                      <ThemedText type="small" themeColor="accent" style={styles.cardEyebrow}>
+                        {String(index + 1).padStart(2, '0')}  /  CHENNAI
+                      </ThemedText>
+                      <SymbolView name={icons.arrow} size={16} tintColor={theme.textSecondary} />
+                    </View>
+                    <ThemedText type="subtitle" style={styles.areaName}>
+                      {area}
+                    </ThemedText>
+                  </Surface>
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : (
+            <Surface style={styles.dataEmpty}>
+              <ThemedText type="subtitle">{hasError ? 'Areas unavailable' : 'No areas available yet'}</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                {hasError ? 'Retry the café catalogue to load areas.' : 'Published cafés will appear here when available.'}
+              </ThemedText>
+            </Surface>
+          )}
         </View>
 
         <View style={styles.section}>
           <ThemedText type="subtitle" style={styles.sectionTitle}>
             Cafés to Explore
           </ThemedText>
-          {filteredCafes.length > 0 ? (
+          {isLoading ? (
+            <View style={[styles.noCafes, { borderColor: theme.border }]}>
+              <ThemedText type="subtitle" style={styles.noCafesTitle}>
+                Loading cafés…
+              </ThemedText>
+            </View>
+          ) : hasError ? (
+            <View style={[styles.noCafes, { borderColor: theme.border }]}>
+              <ThemedText type="subtitle" style={styles.noCafesTitle}>
+                Couldn’t load cafés
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Check your connection and try again.
+              </ThemedText>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void loadCafes()}
+                style={[styles.retryButton, { backgroundColor: theme.primary }]}>
+                <ThemedText type="small" themeColor="textOnPrimary">
+                  Retry
+                </ThemedText>
+              </Pressable>
+            </View>
+          ) : filteredCafes.length > 0 ? (
             <View style={styles.cafeList}>
               {filteredCafes.map((cafe) => (
                 <CafeCard key={cafe.id} cafe={cafe} />
@@ -176,24 +237,51 @@ export default function ExploreScreen() {
           <ThemedText type="subtitle" style={styles.sectionTitle}>
             Explore by Mood
           </ThemedText>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.horizontalList}>
-            {collections.map((collection) => (
-              <Surface key={collection.title} style={styles.collectionCard}>
-                <View style={[styles.collectionIcon, { backgroundColor: theme.backgroundSelected }]}>
-                  <SymbolView name={collection.icon} size={22} tintColor={theme.accent} />
-                </View>
-                <ThemedText type="subtitle" style={styles.collectionTitle}>
-                  {collection.title}
-                </ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">
-                  {collection.detail}
-                </ThemedText>
-              </Surface>
-            ))}
-          </ScrollView>
+          {availableMoods.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.horizontalList}>
+              {availableMoods.map((mood) => {
+                const selected = filters.aestheticTags.includes(mood.slug);
+                const icon = moodIcons[mood.slug as keyof typeof moodIcons] ?? icons.cozy;
+
+                return (
+                  <Pressable
+                    key={mood.slug}
+                    accessibilityLabel={`Filter cafés tagged ${mood.label}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() =>
+                      setFilters((current) => ({
+                        ...current,
+                        aestheticTags: selected ? [] : [mood.slug],
+                      }))
+                    }
+                    style={({ pressed }) => pressed && styles.pressed}>
+                    <Surface style={styles.collectionCard}>
+                      <View style={[styles.collectionIcon, { backgroundColor: theme.backgroundSelected }]}>
+                        <SymbolView name={icon} size={22} tintColor={theme.accent} />
+                      </View>
+                      <ThemedText type="subtitle" style={styles.collectionTitle}>
+                        {mood.label}
+                      </ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        Editorial collection
+                      </ThemedText>
+                    </Surface>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : (
+            <Surface style={styles.dataEmpty}>
+              <ThemedText type="subtitle">Mood collections unavailable</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Editorial tags will appear here when they are available for published cafés.
+              </ThemedText>
+            </Surface>
+          )}
         </View>
 
         <View style={styles.scrollEnd} />
@@ -202,7 +290,7 @@ export default function ExploreScreen() {
         visible={filterSheetVisible}
         filters={filters}
         setFilters={setFilters}
-        aestheticTags={aestheticTags}
+        activeFilterCount={activeFilterCount}
         resultCount={filteredCafes.length}
         onClose={() => setFilterSheetVisible(false)}
       />
@@ -265,6 +353,13 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingRight: 24,
   },
+  pressed: {
+    opacity: 0.78,
+  },
+  dataEmpty: {
+    gap: 6,
+    padding: 20,
+  },
   areaCard: {
     width: 164,
     minHeight: 122,
@@ -298,6 +393,12 @@ const styles = StyleSheet.create({
   noCafesTitle: {
     fontSize: 20,
     lineHeight: 26,
+  },
+  retryButton: {
+    borderRadius: 16,
+    marginTop: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
   collectionCard: {
     width: 190,

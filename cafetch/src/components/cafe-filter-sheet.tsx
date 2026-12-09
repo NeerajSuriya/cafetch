@@ -4,14 +4,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
-import { createDefaultCafeFilters, countActiveCafeFilters } from '@/utils/cafe-filters';
+import { createDefaultCafeFilters } from '@/utils/cafe-filters';
 import type { CafeFilters } from '@/utils/cafe-filters';
 
 type CafeFilterSheetProps = {
   visible: boolean;
   filters: CafeFilters;
   setFilters: Dispatch<SetStateAction<CafeFilters>>;
-  aestheticTags: string[];
+  activeFilterCount: number;
   resultCount: number;
   onClose: () => void;
 };
@@ -56,14 +56,12 @@ export function CafeFilterSheet({
   visible,
   filters,
   setFilters,
-  aestheticTags,
+  activeFilterCount,
   resultCount,
   onClose,
 }: CafeFilterSheetProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const activeFilterCount = countActiveCafeFilters(filters);
-
   return (
     <Modal
       animationType="slide"
@@ -142,43 +140,6 @@ export function CafeFilterSheet({
               ))}
             </FilterSection>
 
-            <FilterSection title="Maximum distance">
-              {[
-                { value: null, label: 'Any' },
-                { value: 1, label: '1 km' },
-                { value: 2, label: '2 km' },
-                { value: 3, label: '3 km' },
-              ].map(({ value, label }) => (
-                <Choice
-                  key={label}
-                  label={value === null ? label : `≤ ${label}`}
-                  selected={filters.maxDistanceKm === value}
-                  onPress={() => setFilters((current) => ({ ...current, maxDistanceKm: value }))}
-                />
-              ))}
-            </FilterSection>
-
-            <FilterSection title="Aesthetic & vibe">
-              {aestheticTags.map((tag) => {
-                const selected = filters.aestheticTags.includes(tag);
-                return (
-                  <Choice
-                    key={tag}
-                    label={tag}
-                    selected={selected}
-                    onPress={() =>
-                      setFilters((current) => ({
-                        ...current,
-                        aestheticTags: selected
-                          ? current.aestheticTags.filter((currentTag) => currentTag !== tag)
-                          : [...current.aestheticTags, tag],
-                      }))
-                    }
-                  />
-                );
-              })}
-            </FilterSection>
-
             <FilterSection title="Parking">
               <Choice
                 label="Any"
@@ -191,23 +152,6 @@ export function CafeFilterSheet({
                 onPress={() => setFilters((current) => ({ ...current, parkingOnly: true }))}
               />
             </FilterSection>
-
-            <FilterSection title="Opening hours">
-              <Choice
-                label="Any time"
-                selected={!filters.openNow}
-                onPress={() => setFilters((current) => ({ ...current, openNow: false }))}
-              />
-              <Choice
-                label="Open now"
-                selected={filters.openNow}
-                onPress={() => setFilters((current) => ({ ...current, openNow: true }))}
-              />
-            </FilterSection>
-
-            <ThemedText type="small" themeColor="textSecondary" style={styles.disclaimer}>
-              Parking and opening hours are illustrative mock values, not verified café details.
-            </ThemedText>
           </ScrollView>
 
           <Pressable
@@ -291,10 +235,6 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     paddingHorizontal: 14,
     paddingVertical: 8,
-  },
-  disclaimer: {
-    marginTop: 20,
-    lineHeight: 20,
   },
   showButtonText: {
     fontSize: 16,

@@ -1,16 +1,22 @@
+import { useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import type { ComponentProps } from 'react';
-import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { CafeCard } from '@/components/cafe-card';
 import { CafeSearchBar } from '@/components/cafe-search-bar';
 import { ThemedText } from '@/components/themed-text';
 import { ScreenContainer } from '@/components/ui/screen-container';
-import { mockCafes } from '@/data/mock-cafes';
+import { api } from '@/api/client';
+import {
+  countActiveDiscoverFilters,
+  searchDiscoverCafes,
+  toDiscoverCafe,
+  type DiscoverCafe,
+} from '@/features/discover/cafe-view-model';
 import { useCafeFilters } from '@/hooks/use-cafe-filters';
 import { useTheme } from '@/hooks/use-theme';
-import { countActiveCafeFilters, filterCafes } from '@/utils/cafe-filters';
 
 const emptySearchIcon = {
   ios: 'magnifyingglass',
@@ -19,12 +25,40 @@ const emptySearchIcon = {
 } as const satisfies ComponentProps<typeof SymbolView>['name'];
 
 export default function SearchScreen() {
+  const { area: areaParam } = useLocalSearchParams<{ area?: string | string[] }>();
+  const selectedArea = Array.isArray(areaParam) ? areaParam[0] : areaParam;
   const theme = useTheme();
   const { filters } = useCafeFilters();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(selectedArea ?? '');
+  const [cafes, setCafes] = useState<DiscoverCafe[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [hasError, setHasError] = useState(false);
   const normalizedQuery = query.trim().toLowerCase();
-  const activeFilterCount = countActiveCafeFilters(filters);
-  const results = filterCafes(mockCafes, filters, query);
+  const activeFilterCount = countActiveDiscoverFilters(filters);
+  const results = searchDiscoverCafes(cafes, filters, query);
+  const loadCafes = useCallback(async () => {
+    setIsLoading(true);
+    setHasError(false);
+
+    try {
+      const response = await api.listCafes();
+      setCafes(response.data.map(toDiscoverCafe));
+    } catch {
+      setHasError(true);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCafes();
+  }, [loadCafes]);
+
+  useEffect(() => {
+    if (selectedArea !== undefined) {
+      setQuery(selectedArea);
+    }
+  }, [selectedArea]);
 
   const clearSearch = () => setQuery('');
   const submitSearch = () => setQuery((currentQuery) => currentQuery.trim());
@@ -73,7 +107,30 @@ export default function SearchScreen() {
           )}
         </View>
 
-        {results.length > 0 ? (
+        {isLoading ? (
+          <View style={[styles.emptyState, { borderColor: theme.border }]}>
+            <ThemedText type="subtitle" style={styles.emptyTitle}>
+              Loading cafés…
+            </ThemedText>
+          </View>
+        ) : hasError ? (
+          <View style={[styles.emptyState, { borderColor: theme.border }]}>
+            <ThemedText type="subtitle" style={styles.emptyTitle}>
+              Couldn’t load cafés
+            </ThemedText>
+            <ThemedText type="default" themeColor="textSecondary" style={styles.emptyCopy}>
+              Check your connection and try again.
+            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void loadCafes()}
+              style={[styles.retryButton, { backgroundColor: theme.primary }]}>
+              <ThemedText type="small" themeColor="textOnPrimary">
+                Retry
+              </ThemedText>
+            </Pressable>
+          </View>
+        ) : results.length > 0 ? (
           <View style={styles.cafeList}>
             {results.map((cafe) => (
               <CafeCard key={cafe.id} cafe={cafe} />
@@ -85,10 +142,12 @@ export default function SearchScreen() {
               <SymbolView name={emptySearchIcon} size={24} tintColor={theme.accent} />
             </View>
             <ThemedText type="subtitle" style={styles.emptyTitle}>
-              No cafés found
+              {normalizedQuery ? 'No cafés found' : 'No cafés to explore yet'}
             </ThemedText>
             <ThemedText type="default" themeColor="textSecondary" style={styles.emptyCopy}>
-              Try another café name or area, or adjust active filters.
+              {normalizedQuery
+                ? 'Try another café name or area, or adjust active filters.'
+                : 'Try adjusting or clearing active filters.'}
             </ThemedText>
           </View>
         )}
@@ -147,5 +206,11 @@ const styles = StyleSheet.create({
   emptyCopy: {
     marginTop: 6,
     textAlign: 'center',
+  },
+  retryButton: {
+    borderRadius: 16,
+    marginTop: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
 });

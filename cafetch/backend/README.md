@@ -58,6 +58,11 @@ type CafeBranch = {
   openingHours: unknown;
   editorialSummary: string | null;
   featured: boolean;
+  primaryPhoto: {
+    imageUrl: string;
+    thumbnailUrl: string | null;
+  } | null;
+  tags: EditorialTag[];
 };
 ```
 
@@ -95,7 +100,7 @@ type ListCafesResponse = {
 };
 ```
 
-`total` and `totalPages` are decimal strings, including zero values such as `"0"`. This preserves PostgreSQL `bigint` counts without JavaScript integer narrowing.
+`total` and `totalPages` are decimal strings, including zero values such as `"0"`. This preserves PostgreSQL `bigint` counts without JavaScript integer narrowing. `primaryPhoto` contains the first approved, usable photo for card rendering, and `tags` contains the branch's editorial tags. Both are empty or `null` when no matching data exists.
 
 #### Validation response — `400`
 
@@ -203,3 +208,25 @@ npm run migrate:compiled
 Migrations are stored in `migrations/` and run in filename order. The runner takes a transaction-scoped PostgreSQL advisory lock, records each completed migration in `schema_migrations`, and rejects a migration whose contents change after it has been applied.
 
 Do not run migrations against production without intentionally selecting the production Neon pooled connection string.
+
+## Admin dashboard
+
+The separate desktop-first dashboard is served by the Fastify backend at `http://127.0.0.1:8080/admin`. It uses the same database but never sends `DATABASE_URL` or database credentials to the browser.
+
+Apply migration `003_admin_dashboard.sql`, then configure an admin username and a password hash in the backend environment:
+
+```dotenv
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD_HASH=scrypt$...
+ADMIN_SESSION_TTL_HOURS=12
+# Required when NODE_ENV=production; leave unset for local HTTP development.
+ADMIN_COOKIE_SECURE=false
+```
+
+Generate a password hash without putting the plaintext password in source control:
+
+```bash
+ADMIN_PASSWORD='use-a-long-local-password' npm run admin:hash
+```
+
+Copy the printed hash to `ADMIN_PASSWORD_HASH`, remove `ADMIN_PASSWORD` from the environment, and start the backend. Every dashboard mutation requires the server-issued HttpOnly session cookie plus a CSRF token and same-origin request. Dashboard photo approvals still require an explicit review note and usage-permission evidence. Personal-development imports automatically approve imported photos when the backend environment resolves to development (`NODE_ENV=development`; the backend defaults to development when unset). They retain source metadata and leave usage-permission evidence unverified. Production and public-release imports retain their manual approval safeguards. Café publication continues to use the existing database safeguards.
