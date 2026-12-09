@@ -37,6 +37,7 @@ type CafeRow = QueryResultRow & {
   cost_for_two_inr: number | null;
   parking_available: boolean | null;
   opening_hours: unknown;
+  amenities: unknown;
   editorial_summary: string | null;
   featured: boolean;
   primary_photo?: PhotoSummary | null;
@@ -89,6 +90,7 @@ const branchSelect = `
     cafe_branches.cost_for_two_inr,
     cafe_branches.parking_available,
     cafe_branches.opening_hours,
+    cafe_branches.amenities,
     cafe_branches.editorial_summary,
     cafe_branches.featured,
     (
@@ -231,6 +233,7 @@ function toCafeBranch(row: CafeRow) {
     costForTwoInr: row.cost_for_two_inr,
     parkingAvailable: row.parking_available,
     openingHours: row.opening_hours,
+    amenities: Array.isArray(row.amenities) ? row.amenities : [],
     editorialSummary: row.editorial_summary,
     featured: row.featured,
     primaryPhoto: row.primary_photo ?? null,

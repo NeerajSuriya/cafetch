@@ -74,6 +74,14 @@ test('parseHours handles overnight hours correctly', () => {
   assert.deepEqual(hours.days.sunday.periods[0], { opens: '11:00', closes: '02:00', closesNextDay: true });
 });
 
+test('parseHours normalizes midnight written as 24:00', () => {
+  const result = parseHours('Mo-Su 07:00-24:00');
+
+  assert.ok(result !== null);
+  const hours = result as { days: Record<string, { periods: unknown[] }> };
+  assert.deepEqual(hours.days.monday.periods[0], { opens: '07:00', closes: '00:00', closesNextDay: true });
+});
+
 test('parseHours returns null for empty string', () => {
   assert.equal(parseHours(''), null);
   assert.equal(parseHours('   '), null);
