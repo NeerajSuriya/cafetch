@@ -254,8 +254,8 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
   const app = Fastify({ logger: options.logger ?? true });
   const database = () => options.database ?? getDatabasePool();
 
-  app.setErrorHandler((_error, _request, reply) => {
-    app.log.error('Unhandled API request failed');
+  app.setErrorHandler((error, request, reply) => {
+    app.log.error({ err: error, method: request.method, url: request.url }, 'Backend API request failed');
     return reply.code(500).send({
       error: {
         code: 'internal_error',
@@ -270,8 +270,8 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
     try {
       await database().query('SELECT 1');
       return { status: 'ok' };
-    } catch {
-      app.log.error('Database health check failed');
+    } catch (error) {
+      app.log.error({ err: error, route: '/health/database' }, 'Database health check failed');
       return reply.code(503).send({ status: 'unavailable' });
     }
   });

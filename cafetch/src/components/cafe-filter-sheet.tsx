@@ -140,6 +140,53 @@ export function CafeFilterSheet({
               ))}
             </FilterSection>
 
+            <FilterSection title="Distance">
+              {[
+                { value: null, label: 'Any distance' },
+                { value: 1, label: 'Within 1 km' },
+                { value: 3, label: 'Within 3 km' },
+                { value: 5, label: 'Within 5 km' },
+                { value: 10, label: 'Within 10 km' },
+              ].map(({ value, label }) => (
+                <Choice
+                  key={label}
+                  label={label}
+                  selected={filters.maxDistanceKm === value}
+                  onPress={() => setFilters((current) => ({ ...current, maxDistanceKm: value }))}
+                />
+              ))}
+            </FilterSection>
+
+            <FilterSection title="Opening hours">
+              <Choice
+                label="Any hours"
+                selected={!filters.openNow}
+                onPress={() => setFilters((current) => ({ ...current, openNow: false }))}
+              />
+              <Choice
+                label="Open now"
+                selected={filters.openNow}
+                onPress={() => setFilters((current) => ({ ...current, openNow: true }))}
+              />
+            </FilterSection>
+
+            <FilterSection title="Sort by">
+              {[
+                { value: 'recommended', label: 'Recommended' },
+                { value: 'nearest', label: 'Nearest first' },
+                { value: 'highest-rated', label: 'Highest rated' },
+                { value: 'budget-low', label: 'Budget low to high' },
+                { value: 'budget-high', label: 'Budget high to low' },
+              ].map(({ value, label }) => (
+                <Choice
+                  key={value}
+                  label={label}
+                  selected={filters.sortBy === value}
+                  onPress={() => setFilters((current) => ({ ...current, sortBy: value as CafeFilters['sortBy'] }))}
+                />
+              ))}
+            </FilterSection>
+
             <FilterSection title="Parking">
               <Choice
                 label="Any"

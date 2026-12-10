@@ -10,10 +10,26 @@ This is an [Expo](https://expo.dev) project created with [`create-expo-app`](htt
    npm install
    ```
 
-2. Start the app
+2. Start the backend in one terminal
 
    ```bash
-   npx expo start
+   npm --prefix backend run dev
+   ```
+
+3. Start Expo in another terminal
+
+   ```bash
+   npm run start:dev -- web
+   ```
+
+   Use `ios` for an iOS simulator, `android` for an emulator or USB device with
+   `adb reverse`, `lan` for a physical device on the local network, and `tunnel`
+   when Expo's Metro connection must use a tunnel. The tunnel still needs the
+   API's Windows LAN address, which the script detects automatically. For a
+   custom route, set `CAFETCH_API_HOST`:
+
+   ```bash
+   CAFETCH_API_HOST=192.168.x.x npm run start:dev -- lan
    ```
 
 In the output, you'll find options to open the app in a

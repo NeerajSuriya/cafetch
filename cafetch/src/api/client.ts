@@ -106,9 +106,12 @@ export class ApiError extends Error {
 }
 
 export class ApiNetworkError extends ApiError {
-  constructor() {
+  readonly cause: unknown;
+
+  constructor(cause?: unknown) {
     super(0, 'Unable to reach the API.');
     this.name = 'ApiNetworkError';
+    this.cause = cause;
   }
 }
 
@@ -117,6 +120,43 @@ export class ApiTimeoutError extends ApiError {
     super(0, 'The API request timed out.');
     this.name = 'ApiTimeoutError';
   }
+}
+
+function errorDetails(error: unknown) {
+  if (error instanceof Error) {
+    return { name: error.name, message: error.message, stack: error.stack };
+  }
+
+  return { value: String(error) };
+}
+
+function logApiFailure(error: unknown, path: string, url?: string): void {
+  const details = { path, ...(url ? { url } : {}) };
+
+  if (error instanceof ApiConfigurationError) {
+    console.error('[Cafetch API] configuration error', details);
+    return;
+  }
+
+  if (error instanceof ApiTimeoutError) {
+    console.error('[Cafetch API] network timeout', details);
+    return;
+  }
+
+  if (error instanceof ApiNetworkError) {
+    console.error('[Cafetch API] network failure', {
+      ...details,
+      cause: errorDetails(error.cause),
+    });
+    return;
+  }
+
+  if (error instanceof ApiError) {
+    console.error('[Cafetch API] backend error', { ...details, status: error.status });
+    return;
+  }
+
+  console.error('[Cafetch API] unexpected client error', { ...details, cause: errorDetails(error) });
 }
 
 const requestTimeoutMs = 10_000;
@@ -166,7 +206,16 @@ export function buildApiUrl(
 }
 
 async function get<T>(path: string, query?: QueryParameters, cacheTtlMs = 0): Promise<T> {
-  const url = buildApiUrl(path, query);
+  let url: string;
+  try {
+    url = buildApiUrl(path, query);
+  } catch (error) {
+    logApiFailure(error, path);
+    throw error;
+  }
+
+  console.log('[Cafetch API] request', { url });
+
   const now = Date.now();
   const cached = responseCache.get(url);
 
@@ -198,7 +247,7 @@ async function get<T>(path: string, query?: QueryParameters, cacheTtlMs = 0): Pr
       if (error instanceof ApiTimeoutError) {
         throw error;
       }
-      throw new ApiNetworkError();
+      throw new ApiNetworkError(error);
     } finally {
       if (timeoutId !== undefined) {
         clearTimeout(timeoutId);
@@ -224,15 +273,34 @@ async function get<T>(path: string, query?: QueryParameters, cacheTtlMs = 0): Pr
       responseCache.set(url, { expiresAt: Date.now() + cacheTtlMs, value });
     }
     return value;
+  } catch (error) {
+    logApiFailure(error, path, url);
+    throw error;
   } finally {
     pendingRequests.delete(url);
   }
+}
+
+async function listAllCafes(parameters: Omit<ListCafesParameters, 'page' | 'pageSize'> = {}): Promise<CafeBranch[]> {
+  const cafes: CafeBranch[] = [];
+  let page = 1;
+  let totalPages = 1;
+
+  do {
+    const response = await api.listCafes({ ...parameters, page, pageSize: 100 });
+    cafes.push(...response.data);
+    totalPages = Math.max(1, Number(response.pagination.totalPages) || 1);
+    page += 1;
+  } while (page <= totalPages);
+
+  return cafes;
 }
 
 export const api = {
   getHealth: () => get<HealthResponse>('health'),
   listCafes: (parameters: ListCafesParameters = {}) =>
     get<ListCafesResponse>('v1/cafes', parameters, responseCacheTtlMs),
+  listAllCafes,
   getCafe: (id: string) =>
     get<CafeDetailResponse>(`v1/cafes/${encodeURIComponent(id)}`, undefined, responseCacheTtlMs),
 };

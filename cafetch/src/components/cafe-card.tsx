@@ -1,6 +1,6 @@
 import { Link } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import type { ComponentProps } from 'react';
+import { memo, type ComponentProps } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { shouldShowFavoriteControl } from '@/components/cafe-card-favorite';
@@ -21,7 +21,7 @@ type CafeCardProps = {
   showFavorite?: boolean;
 };
 
-export function CafeCard({ cafe, showFavorite }: CafeCardProps) {
+export const CafeCard = memo(function CafeCard({ cafe, showFavorite }: CafeCardProps) {
   const theme = useTheme();
   const isDiscoverCafe = 'city' in cafe;
   const canFavorite = shouldShowFavoriteControl(showFavorite);
@@ -98,7 +98,7 @@ export function CafeCard({ cafe, showFavorite }: CafeCardProps) {
       </Pressable>
     </Link>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {

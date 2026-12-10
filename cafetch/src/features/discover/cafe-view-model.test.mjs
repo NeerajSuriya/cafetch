@@ -7,6 +7,8 @@ import {
   getAvailableAreas,
   getAvailableEditorialTags,
   searchDiscoverCafes,
+  getSearchSuggestions,
+  sortDiscoverCafes,
   getCafeDisplayName,
   toDiscoverCafe,
 } from './cafe-view-model.ts';
@@ -18,6 +20,7 @@ const filters = {
   aestheticTags: [],
   parkingOnly: false,
   openNow: false,
+  sortBy: 'recommended',
 };
 
 const branch = {
@@ -54,10 +57,13 @@ test('maps a backend branch without inventing nullable UI values', () => {
     address: '1 Test Street',
     area: null,
     city: 'Chennai',
+    latitude: null,
+    longitude: null,
     rating: null,
     reviewCount: null,
     priceLevel: null,
     parkingAvailable: null,
+    openingHours: null,
     editorialSummary: null,
     featured: false,
     primaryPhoto: null,
@@ -70,7 +76,7 @@ test('applies only rating, price, and parking filters supported by list data', (
     toDiscoverCafe({ ...branch, id: 'rated', ratingValue: 4.5, priceLevel: 2, parkingAvailable: true }),
     toDiscoverCafe({ ...branch, id: 'unrated', ratingValue: null, priceLevel: null, parkingAvailable: null }),
   ];
-  const activeFilters = { ...filters, minRating: 4, maxPriceLevel: 2, parkingOnly: true, openNow: true };
+  const activeFilters = { ...filters, minRating: 4, maxPriceLevel: 2, parkingOnly: true };
 
   assert.deepEqual(filterDiscoverCafes(cafes, activeFilters).map((cafe) => cafe.id), ['rated']);
   assert.equal(countActiveDiscoverFilters(activeFilters), 3);
@@ -119,4 +125,63 @@ test('filters cafés by selected editorial tag', () => {
 
   assert.deepEqual(filterDiscoverCafes(cafes, activeFilters).map(({ id }) => id), ['tagged']);
   assert.equal(countActiveDiscoverFilters(activeFilters), 1);
+});
+
+test('matches partial keywords and small typos across the full local catalogue', () => {
+  const cafes = [toDiscoverCafe({ ...branch, cafe: { ...branch.cafe, name: 'Blue Tokai' }, area: 'Adyar' })];
+
+  assert.deepEqual(searchDiscoverCafes(cafes, filters, 'tok').map(({ id }) => id), [branch.id]);
+  assert.deepEqual(searchDiscoverCafes(cafes, filters, 'tokaii').map(({ id }) => id), [branch.id]);
+  assert.deepEqual(searchDiscoverCafes(cafes, filters, 'adyar').map(({ id }) => id), [branch.id]);
+});
+
+test('combines rating, parking, distance, and opening-hours filters', () => {
+  const cafes = [
+    toDiscoverCafe({
+      ...branch,
+      id: 'near-open',
+      latitude: 13.0827,
+      longitude: 80.2707,
+      ratingValue: 4.8,
+      parkingAvailable: true,
+      openingHours: { days: { monday: { periods: [{ opens: '09:00', closes: '18:00' }] } } },
+    }),
+    toDiscoverCafe({
+      ...branch,
+      id: 'far-closed',
+      latitude: 13.2,
+      longitude: 80.3,
+      ratingValue: 4.9,
+      parkingAvailable: true,
+      openingHours: { days: { monday: { periods: [] } } },
+    }),
+  ];
+  const activeFilters = { ...filters, minRating: 4.5, maxDistanceKm: 3, parkingOnly: true, openNow: true };
+  const mondayMorning = new Date('2026-12-07T04:00:00.000Z');
+
+  assert.deepEqual(filterDiscoverCafes(cafes, activeFilters, { latitude: 13.0827, longitude: 80.2707 }, mondayMorning).map(({ id }) => id), ['near-open']);
+});
+
+test('sorts nearest, rated, and budget results while keeping unknown metadata last', () => {
+  const cafes = [
+    toDiscoverCafe({ ...branch, id: 'unknown', latitude: null, longitude: null, ratingValue: null, priceLevel: null }),
+    toDiscoverCafe({ ...branch, id: 'two', latitude: 13.09, longitude: 80.27, ratingValue: 4.2, priceLevel: 2 }),
+    toDiscoverCafe({ ...branch, id: 'one', latitude: 13.083, longitude: 80.27, ratingValue: 4.8, priceLevel: 1 }),
+  ];
+  const origin = { latitude: 13.0827, longitude: 80.2707 };
+
+  assert.deepEqual(sortDiscoverCafes(cafes, 'nearest', origin).map(({ id }) => id), ['one', 'two', 'unknown']);
+  assert.deepEqual(sortDiscoverCafes(cafes, 'highest-rated').map(({ id }) => id), ['one', 'two', 'unknown']);
+  assert.deepEqual(sortDiscoverCafes(cafes, 'budget-low').map(({ id }) => id), ['one', 'two', 'unknown']);
+  assert.deepEqual(sortDiscoverCafes(cafes, 'budget-high').map(({ id }) => id), ['two', 'one', 'unknown']);
+});
+
+test('prioritizes recent searches and returns matching suggestions', () => {
+  const cafes = [
+    toDiscoverCafe({ ...branch, cafe: { ...branch.cafe, name: 'Blue Tokai' }, area: 'Adyar' }),
+    toDiscoverCafe({ ...branch, id: 'two', cafe: { ...branch.cafe, name: 'Cafe Coffee Day' }, area: 'T Nagar' }),
+  ];
+
+  assert.deepEqual(getSearchSuggestions(cafes, '', ['T Nagar', 'Blue Tokai'], 2), ['T Nagar', 'Blue Tokai']);
+  assert.deepEqual(getSearchSuggestions(cafes, 'tok', [], 2), ['Blue Tokai']);
 });

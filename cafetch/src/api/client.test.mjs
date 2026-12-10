@@ -59,6 +59,26 @@ test('deduplicates and briefly caches identical catalogue requests', async () =>
   assert.equal(requests, 1);
 });
 
+test('loads every catalogue page with listAllCafes', async () => {
+  withBaseUrl('https://all-pages.example');
+  const requestedUrls = [];
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    const page = new URL(url).searchParams.get('page');
+    return new Response(JSON.stringify({
+      data: [{ id: page }],
+      pagination: { page, pageSize: 100, total: '150', totalPages: '2' },
+    }), { status: 200 });
+  };
+
+  const cafes = await api.listAllCafes({ city: 'Chennai' });
+
+  assert.deepEqual(cafes.map(({ id }) => id), ['1', '2']);
+  assert.equal(requestedUrls.length, 2);
+  assert.ok(requestedUrls.every((url) => url.includes('pageSize=100')));
+});
+
 test('validates base URLs and rejects unsafe configuration', () => {
   assert.equal(getApiBaseUrl('http://localhost:8080/'), 'http://localhost:8080');
   assert.equal(getApiBaseUrl('https://api.example.test///'), 'https://api.example.test');

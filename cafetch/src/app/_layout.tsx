@@ -3,6 +3,7 @@ import { useColorScheme } from 'react-native';
 
 import AppTabs from '@/components/app-tabs';
 import { Colors } from '@/constants/theme';
+import { CatalogueProvider } from '@/hooks/use-catalogue';
 import { CafeFiltersProvider } from '@/hooks/use-cafe-filters';
 import { FavoritesProvider } from '@/hooks/use-favorites';
 
@@ -14,12 +15,14 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider value={{ ...routerTheme, colors: { ...routerTheme.colors, background: theme.background } }}>
-      <FavoritesProvider>
-        <CafeFiltersProvider>
-          <Stack screenOptions={{ headerShown: false }} />
-          <AppTabs />
-        </CafeFiltersProvider>
-      </FavoritesProvider>
+      <CatalogueProvider>
+        <FavoritesProvider>
+          <CafeFiltersProvider>
+            <Stack screenOptions={{ headerShown: false }} />
+            <AppTabs />
+          </CafeFiltersProvider>
+        </FavoritesProvider>
+      </CatalogueProvider>
     </ThemeProvider>
   );
 }
