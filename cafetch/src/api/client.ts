@@ -159,10 +159,51 @@ function logApiFailure(error: unknown, path: string, url?: string): void {
   console.error('[Cafetch API] unexpected client error', { ...details, cause: errorDetails(error) });
 }
 
-const requestTimeoutMs = 10_000;
+const requestTimeoutMs = 15_000;
+const requestRetryCount = 2;
+const requestRetryDelayMs = 1_000;
 const responseCacheTtlMs = 30_000;
 const responseCache = new Map<string, { expiresAt: number; value: unknown }>();
 const pendingRequests = new Map<string, Promise<unknown>>();
+
+async function fetchWithTimeout(url: string): Promise<Response> {
+  const controller = typeof AbortController === 'undefined' ? undefined : new AbortController();
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        controller?.abort();
+        reject(new ApiTimeoutError());
+      }, requestTimeoutMs);
+    });
+
+    return await Promise.race([fetch(url, controller ? { signal: controller.signal } : undefined), timeout]);
+  } catch (error) {
+    if (error instanceof ApiTimeoutError) {
+      throw error;
+    }
+    throw new ApiNetworkError(error);
+  } finally {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
+function isRetryableRequestError(error: unknown): boolean {
+  return (
+    error instanceof ApiNetworkError ||
+    error instanceof ApiTimeoutError ||
+    (error instanceof ApiError && [502, 503, 504].includes(error.status))
+  );
+}
+
+function retryDelay(attempt: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, requestRetryDelayMs * 2 ** attempt);
+  });
+}
 
 export function getApiBaseUrl(value = process.env.EXPO_PUBLIC_API_BASE_URL): string {
   if (!value?.trim()) {
@@ -229,40 +270,29 @@ async function get<T>(path: string, query?: QueryParameters, cacheTtlMs = 0): Pr
   }
 
   const request = (async () => {
-    const controller = typeof AbortController === 'undefined' ? undefined : new AbortController();
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    let response: Response;
+    for (let attempt = 0; attempt <= requestRetryCount; attempt += 1) {
+      try {
+        const response = await fetchWithTimeout(url);
 
-    try {
-      const timeout = new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => {
-          controller?.abort();
-          reject(new ApiTimeoutError());
-        }, requestTimeoutMs);
-      });
+        if (!response.ok) {
+          throw new ApiError(response.status);
+        }
 
-      // ponytail: without AbortController, timed-out fetches continue; use native cancellation if this runtime lacks it.
-      response = await Promise.race([fetch(url, controller ? { signal: controller.signal } : undefined), timeout]);
-    } catch (error) {
-      if (error instanceof ApiTimeoutError) {
-        throw error;
-      }
-      throw new ApiNetworkError(error);
-    } finally {
-      if (timeoutId !== undefined) {
-        clearTimeout(timeoutId);
+        try {
+          return (await response.json()) as T;
+        } catch {
+          throw new ApiError(response.status, 'The API returned an invalid response.');
+        }
+      } catch (error) {
+        if (!isRetryableRequestError(error) || attempt === requestRetryCount) {
+          throw error;
+        }
+
+        await retryDelay(attempt);
       }
     }
 
-    if (!response.ok) {
-      throw new ApiError(response.status);
-    }
-
-    try {
-      return (await response.json()) as T;
-    } catch {
-      throw new ApiError(response.status, 'The API returned an invalid response.');
-    }
+    throw new ApiNetworkError();
   })();
 
   pendingRequests.set(url, request);

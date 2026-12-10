@@ -32,6 +32,29 @@ This is an [Expo](https://expo.dev) project created with [`create-expo-app`](htt
    CAFETCH_API_HOST=192.168.x.x npm run start:dev -- lan
    ```
 
+## Render deployment
+
+The repository includes `render.yaml` for a free Render web service rooted at
+`backend`. Create the Blueprint, then provide `DATABASE_URL`, `ADMIN_USERNAME`,
+and `ADMIN_PASSWORD_HASH` as Render secrets. Render supplies `PORT`; the backend
+binds to `0.0.0.0` and exposes `/health` for the service health check.
+
+After the service is live, verify:
+
+```bash
+curl --fail https://cafetch-api.onrender.com/health
+curl --fail 'https://cafetch-api.onrender.com/v1/cafes?city=Chennai&page=1&pageSize=1'
+```
+
+For a hosted Android APK, use the public API profile:
+
+```bash
+npx eas-cli@latest build --platform android --profile render-apk
+```
+
+The profile embeds only the public `EXPO_PUBLIC_API_BASE_URL`; Neon and Admin
+Dashboard credentials stay in Render environment variables.
+
 In the output, you'll find options to open the app in a
 
 - [development build](https://docs.expo.dev/develop/development-builds/introduction/)

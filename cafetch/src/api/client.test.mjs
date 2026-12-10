@@ -59,6 +59,21 @@ test('deduplicates and briefly caches identical catalogue requests', async () =>
   assert.equal(requests, 1);
 });
 
+test('retries transient failures for a cold-starting API', async () => {
+  withBaseUrl('https://cold-start.example');
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests += 1;
+    if (requests < 3) {
+      throw new Error('service is starting');
+    }
+    return new Response(JSON.stringify({ status: 'ok' }), { status: 200 });
+  };
+
+  assert.deepEqual(await api.getHealth(), { status: 'ok' });
+  assert.equal(requests, 3);
+});
+
 test('loads every catalogue page with listAllCafes', async () => {
   withBaseUrl('https://all-pages.example');
   const requestedUrls = [];
