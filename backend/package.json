@@ -16,16 +16,20 @@
     "admin:hash": "node --import tsx src/admin-password.ts",
     "test": "node --test --import tsx test/*.test.ts test/indiarestros/*.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "expo lint"
+    "lint": "eslint ."
   },
   "dependencies": {
     "fastify": "^5.12.8",
     "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0"
   }
 }

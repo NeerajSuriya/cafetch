@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dryRunImport, runImport, IndiaRestrosImporter } from '../../src/indiarestros/importer';
+import { dryRunImport, runImport } from '../../src/indiarestros/importer';
+import type { ImportDatabasePool } from '../../src/indiarestros/importer';
 import { mapRestaurantToBranch } from '../../src/indiarestros/mapper';
 import { createMockClient } from './fixtures';
 import { fixtureListResponse, fixtureRestaurantDetail, fixtureOvernightHours, fixtureNoHours, fixtureMinimalData } from './fixtures';
@@ -25,10 +26,13 @@ function createImportPool() {
     pool: {
       async connect() {
         return {
-          async query(text: string, values: readonly unknown[] = []) {
+          async query<T extends Record<string, unknown> = Record<string, unknown>>(
+            text: string,
+            values: unknown[] = []
+          ): Promise<{ rows: T[] }> {
             if (text === 'BEGIN' || text === 'COMMIT' || text === 'ROLLBACK') return { rows: [] };
             if (text.includes('SELECT id FROM cafes WHERE id IN')) {
-              return { rows: state.cafeId ? [{ id: state.cafeId }] : [] };
+              return { rows: state.cafeId ? [{ id: state.cafeId }] as T[] : [] };
             }
             if (text.includes('INSERT INTO cafes')) {
               state.cafeId = String(values[0]);
@@ -36,7 +40,7 @@ function createImportPool() {
               return { rows: [] };
             }
             if (text.includes('SELECT id FROM cafe_branches')) {
-              return { rows: state.branchId ? [{ id: state.branchId }] : [] };
+              return { rows: state.branchId ? [{ id: state.branchId }] as T[] : [] };
             }
             if (text.includes('INSERT INTO cafe_branches')) {
               state.branchId = String(values[0]);
@@ -56,7 +60,7 @@ function createImportPool() {
             if (text.includes('SELECT id, cafe_branch_id FROM cafe_photos')) {
               const sourcePhotoId = String(values[1]);
               const id = state.photos.get(sourcePhotoId);
-              return { rows: id && state.branchId ? [{ id, cafe_branch_id: state.branchId }] : [] };
+              return { rows: id && state.branchId ? [{ id, cafe_branch_id: state.branchId }] as T[] : [] };
             }
             if (text.includes('INSERT INTO cafe_photos')) {
               state.photos.set(String(values[5]), String(values[0]));
@@ -73,7 +77,7 @@ function createImportPool() {
           release() {},
         };
       },
-    },
+    } satisfies ImportDatabasePool,
   };
 }
 
@@ -85,7 +89,7 @@ test('dryRunImport processes branches without database', async () => {
   ]));
 
   const result = await dryRunImport({
-    client: mockClient as any,
+    client: mockClient,
     maxBranches: 5,
     batchSize: 5,
     log: () => {},
@@ -115,7 +119,7 @@ test('dryRunImport handles multiple pages', async () => {
   ]));
 
   const result = await dryRunImport({
-    client: mockClient as any,
+    client: mockClient,
     maxBranches: 2,
     batchSize: 1,
     log: () => {},
@@ -133,7 +137,7 @@ test('dryRunImport handles overnight hours correctly', async () => {
   ]));
 
   const result = await dryRunImport({
-    client: mockClient as any,
+    client: mockClient,
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
@@ -153,7 +157,7 @@ test('dryRunImport handles missing hours', async () => {
   ]));
 
   const result = await dryRunImport({
-    client: mockClient as any,
+    client: mockClient,
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
@@ -170,7 +174,7 @@ test('dryRunImport handles minimal data with NULL values', async () => {
   ]));
 
   const result = await dryRunImport({
-    client: mockClient as any,
+    client: mockClient,
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
@@ -197,7 +201,7 @@ test('dryRunImport collects errors for failed branches', async () => {
   };
 
   const result = await dryRunImport({
-    client: failingClient as any,
+    client: failingClient,
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
@@ -228,7 +232,7 @@ test('dryRunImport respects maxBranches limit', async () => {
   ]));
 
   const result = await dryRunImport({
-    client: mockClient as any,
+    client: mockClient,
     maxBranches: 3,
     batchSize: 5,
     log: () => {},
@@ -255,8 +259,8 @@ test('unauthorized live imports stop before fetching or connecting to Neon', asy
   };
 
   const result = await runImport({
-    client: client as any,
-    pool: pool as any,
+    client,
+    pool,
     licenseApproved: false,
     maxBranches: 1,
     dryRun: false,
@@ -279,8 +283,8 @@ test('personal-development imports require explicit coordinate and photo approva
   ]));
 
   const result = await runImport({
-    client: client as any,
-    pool: pool as any,
+    client,
+    pool,
     policy: 'personal-development',
     sourceLocationIds: new Set(['IRR-TEST123456']),
     approvedPhotoSelections: new Map([['IRR-TEST123456', 'abc123-1200.webp']]),
@@ -313,8 +317,8 @@ test('personal-development imports allow IndiaRestros coordinates without verifi
   ]));
 
   const result = await runImport({
-    client: client as any,
-    pool: pool as any,
+    client,
+    pool,
     policy: 'personal-development',
     sourceLocationIds: new Set(['IRR-TEST123456']),
     approvedPhotoSelections: new Map([['IRR-TEST123456', 'abc123-1200.webp']]),
@@ -345,8 +349,8 @@ test('development personal imports auto-approve photos without a selection', asy
     ]));
 
     const result = await runImport({
-      client: client as any,
-      pool: pool as any,
+      client,
+      pool,
       policy: 'personal-development',
       sourceLocationIds: new Set(['IRR-TEST123456']),
       maxBranches: 1,
@@ -378,8 +382,8 @@ test('production personal imports still require a reviewed photo selection', asy
     ]));
 
     const result = await runImport({
-      client: client as any,
-      pool: pool as any,
+      client,
+      pool,
       policy: 'personal-development',
       sourceLocationIds: new Set(['IRR-TEST123456']),
       maxBranches: 1,
@@ -404,14 +408,14 @@ test('repeated dry-run imports produce consistent mapped data (UUID preservation
   ]));
 
   const result1 = await dryRunImport({
-    client: mockClient as any,
+    client: mockClient,
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
   });
 
   const result2 = await dryRunImport({
-    client: mockClient as any,
+    client: mockClient,
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
@@ -449,8 +453,8 @@ test('approved repeated imports preserve branch and photo UUIDs without duplicat
     ['detail:IRR-TEST123456', fixtureRestaurantDetail],
   ]));
   const options = {
-    client: client as any,
-    pool: pool as any,
+    client,
+    pool,
     licenseApproved: true,
     maxBranches: 1,
     batchSize: 5,

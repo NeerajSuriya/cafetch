@@ -8,10 +8,6 @@ import {
   pickBestRating,
   extractBranchName,
 } from '../../src/indiarestros/mapper';
-import type {
-  IndiaRestrosRestaurantDetail,
-  IndiaRestrosRestaurantHit,
-} from '../../src/indiarestros/types';
 import {
   fixtureRestaurantDetail,
   fixtureRestaurantHit,

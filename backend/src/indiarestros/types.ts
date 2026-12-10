@@ -104,7 +104,7 @@ export interface IndiaRestrosRestaurantDetail {
     url: string;
   }>;
   cost_for_two?: {
-    v: number;
+    v: number | null;
     src: string;
   } | null;
   price_band: number;

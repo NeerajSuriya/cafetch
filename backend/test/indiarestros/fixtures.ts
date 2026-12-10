@@ -1,7 +1,9 @@
+import type { IndiaRestrosClientLike } from '../../src/indiarestros/client';
 import type {
   IndiaRestrosRestaurantListResponse,
   IndiaRestrosRestaurantDetail,
   IndiaRestrosRestaurantHit,
+  IndiaRestrosPlacesResponse,
 } from '../../src/indiarestros/types';
 
 export const fixtureRestaurantHit: IndiaRestrosRestaurantHit = {
@@ -203,7 +205,7 @@ export const fixtureMinimalData: IndiaRestrosRestaurantDetail = {
   phones: [],
   website: undefined,
   hours: { raw: '', src: '' },
-  cost_for_two: { v: null as any, src: '' },
+  cost_for_two: { v: null, src: '' },
   price_band: 0,
   ratings: { external: [] },
   photos: [],
@@ -212,16 +214,23 @@ export const fixtureMinimalData: IndiaRestrosRestaurantDetail = {
   updated: '2026-01-01T00:00:00Z',
 };
 
-export function createMockClient(responses: Map<string, unknown>) {
+export function createMockClient(responses: Map<string, unknown>): IndiaRestrosClientLike {
   return {
-    async searchRestaurants(params: Record<string, unknown>) {
-      const key = JSON.stringify(params);
-      return responses.get(key) ?? fixtureListResponse;
+    async searchRestaurants(
+      params: Parameters<IndiaRestrosClientLike['searchRestaurants']>[0]
+    ): Promise<IndiaRestrosRestaurantListResponse> {
+      const response = responses.get(JSON.stringify(params));
+      return response === undefined
+        ? fixtureListResponse
+        : response as IndiaRestrosRestaurantListResponse;
     },
-    async getRestaurant(id: string) {
-      return responses.get(`detail:${id}`) ?? fixtureRestaurantDetail;
+    async getRestaurant(id: string): Promise<IndiaRestrosRestaurantDetail> {
+      const response = responses.get(`detail:${id}`);
+      return response === undefined
+        ? fixtureRestaurantDetail
+        : response as IndiaRestrosRestaurantDetail;
     },
-    async listPlaces() {
+    async listPlaces(): Promise<IndiaRestrosPlacesResponse> {
       return { results: [] };
     },
   };

@@ -63,9 +63,8 @@ test('IndiaRestrosClient gets restaurant detail by ID', async () => {
 
 test('IndiaRestrosClient handles rate limit (429) with Retry-After', async () => {
   let callCount = 0;
-  const responses = new Map();
 
-  global.fetch = async (url: string) => {
+  global.fetch = async () => {
     callCount++;
     if (callCount === 1) {
       return {

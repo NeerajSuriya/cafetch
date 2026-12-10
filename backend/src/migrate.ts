@@ -84,7 +84,7 @@ async function migrate() {
   } catch (error) {
     await client.query('ROLLBACK');
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Migration failed: ${message}`);
+    throw new Error(`Migration failed: ${message}`, { cause: error });
   } finally {
     client.release();
   }

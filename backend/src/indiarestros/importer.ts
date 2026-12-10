@@ -1,16 +1,10 @@
-import type { Pool } from 'pg';
-import type {
-  IndiaRestrosRestaurantListResponse,
-  IndiaRestrosRestaurantDetail,
-  IndiaRestrosRestaurantHit,
-} from './types';
+import type { IndiaRestrosRestaurantDetail } from './types';
 import {
-  IndiaRestrosClient,
   createIndiaRestrosClient,
 } from './client';
+import type { IndiaRestrosClientLike } from './client';
 import {
   mapRestaurantToBranch,
-  mapRestaurantHitToBranch,
   mapPhotos,
   generateCafeId,
   generateBranchId,
@@ -29,9 +23,21 @@ export type CoordinateVerification = {
   scope: string;
 };
 
+export interface ImportDatabaseClient {
+  query<T extends Record<string, unknown> = Record<string, unknown>>(
+    text: string,
+    values?: unknown[]
+  ): Promise<{ rows: T[] }>;
+  release(): void;
+}
+
+export interface ImportDatabasePool {
+  connect(): Promise<ImportDatabaseClient>;
+}
+
 export interface ImporterOptions {
-  client?: IndiaRestrosClient;
-  pool?: Pool;
+  client?: IndiaRestrosClientLike;
+  pool?: ImportDatabasePool;
   dryRun?: boolean;
   policy?: ImportPolicy;
   /** Required only for public-release imports. */
@@ -66,8 +72,8 @@ const CHENNAI_CITY_SLUG = 'chennai';
 const CAFE_KIND = 'cafe';
 
 export class IndiaRestrosImporter {
-  private readonly client: IndiaRestrosClient;
-  private readonly pool: Pool | undefined;
+  private readonly client: IndiaRestrosClientLike;
+  private readonly pool: ImportDatabasePool | undefined;
   private readonly dryRun: boolean;
   private readonly policy: ImportPolicy;
   private readonly licenseApproved: boolean;
@@ -272,7 +278,7 @@ export class IndiaRestrosImporter {
     try {
       await client.query('BEGIN');
 
-      const existingCafe = await client.query(
+      const existingCafe = await client.query<{ id: string }>(
         `SELECT id FROM cafes WHERE id IN (
           SELECT cafe_id FROM cafe_branches WHERE catalog_source_name = 'indiarestros' AND catalog_source_location_id = $1
         )`,
@@ -282,8 +288,9 @@ export class IndiaRestrosImporter {
       let cafeId: string;
       let branchId: string;
 
-      if (existingCafe.rows.length > 0) {
-        cafeId = existingCafe.rows[0].id;
+      const existingCafeRow = existingCafe.rows[0];
+      if (existingCafeRow) {
+        cafeId = existingCafeRow.id;
       } else {
         cafeId = generateCafeId();
         await client.query(
@@ -292,13 +299,14 @@ export class IndiaRestrosImporter {
         );
       }
 
-      const existingBranch = await client.query(
+      const existingBranch = await client.query<{ id: string }>(
         `SELECT id FROM cafe_branches WHERE catalog_source_name = 'indiarestros' AND catalog_source_location_id = $1`,
         [detail.id]
       );
 
-      if (existingBranch.rows.length > 0) {
-        branchId = existingBranch.rows[0].id;
+      const existingBranchRow = existingBranch.rows[0];
+      if (existingBranchRow) {
+        branchId = existingBranchRow.id;
         await client.query(
           `UPDATE cafe_branches SET
             cafe_id = $1,
@@ -512,7 +520,7 @@ export async function runImport(options: ImporterOptions = {}): Promise<ImportRe
   return importer.importChennaiCafes();
 }
 
-export async function dryRunImport(options: Omit<ImporterOptions, 'dryRun' | 'pool'> & { client?: IndiaRestrosClient } = {}): Promise<DryRunResult> {
+export async function dryRunImport(options: Omit<ImporterOptions, 'dryRun' | 'pool'> = {}): Promise<DryRunResult> {
   const testClient = options.client ?? createIndiaRestrosClient({ timeoutMs: 5000, maxRetries: 1 });
   const importer = new IndiaRestrosImporter({
     ...options,

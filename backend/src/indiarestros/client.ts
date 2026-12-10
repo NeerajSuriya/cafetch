@@ -159,6 +159,11 @@ export class IndiaRestrosClient {
   }
 }
 
+export type IndiaRestrosClientLike = Pick<
+  IndiaRestrosClient,
+  'searchRestaurants' | 'getRestaurant' | 'listPlaces'
+>;
+
 export function createIndiaRestrosClient(
   options?: IndiaRestrosClientOptions
 ): IndiaRestrosClient {
