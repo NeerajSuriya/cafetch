@@ -1,0 +1,35 @@
+{
+  "name": "cafetch-backend",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --import tsx --watch src/index.ts",
+    "build": "tsc -p tsconfig.json && cp src/admin.html dist/admin.html",
+    "start": "node --env-file-if-exists=.env dist/index.js",
+    "migrate": "node --env-file-if-exists=.env --import tsx src/migrate.ts",
+    "migrate:compiled": "node --env-file-if-exists=.env dist/migrate.js",
+    "manifest:chennai": "node --env-file-if-exists=.env --import tsx src/indiarestros/manifest-cli.ts",
+    "publish:photo-review": "node --env-file-if-exists=.env --import tsx src/indiarestros/publish-cli.ts",
+    "admin:hash": "node --import tsx src/admin-password.ts",
+    "test": "node --test --import tsx test/*.test.ts test/indiarestros/*.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "fastify": "^5.12.8",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}

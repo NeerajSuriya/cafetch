@@ -1,0 +1,191 @@
+import { router } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
+import MapView, { Marker, type Region } from 'react-native-maps';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { CafeFilterSheet } from '@/components/cafe-filter-sheet';
+import { ThemedText } from '@/components/themed-text';
+import { filterDiscoverCafes, toDiscoverCafe, countActiveDiscoverFilters } from '@/features/discover/cafe-view-model';
+import { toMappableCafes } from '@/features/map-cafes';
+import { useCafeLocation } from '@/hooks/use-cafe-location';
+import { useCatalogue } from '@/hooks/use-catalogue';
+import { useCafeFilters } from '@/hooks/use-cafe-filters';
+import { useTheme } from '@/hooks/use-theme';
+
+const chennaiRegion: Region = {
+  latitude: 13.0827,
+  longitude: 80.2707,
+  latitudeDelta: 0.16,
+  longitudeDelta: 0.16,
+};
+
+export default function MapScreen() {
+  const theme = useTheme();
+  const mapRef = useRef<MapView>(null);
+  const { filters, setFilters } = useCafeFilters();
+  const { cafes, isLoading, isRefreshing, hasError, refresh } = useCatalogue();
+  const { location, state: locationState, requestLocation } = useCafeLocation();
+  const [filterSheetVisible, setFilterSheetVisible] = useState(false);
+  const [showUserLocation, setShowUserLocation] = useState(false);
+  const discoverCafes = useMemo(() => cafes.map(toDiscoverCafe), [cafes]);
+  const filteredIds = useMemo(
+    () => new Set(filterDiscoverCafes(discoverCafes, filters, location).map((cafe) => cafe.id)),
+    [discoverCafes, filters, location]
+  );
+  const visibleCafes = useMemo(
+    () => cafes.filter((cafe) => filteredIds.has(cafe.id)),
+    [cafes, filteredIds]
+  );
+  const mappableCafes = useMemo(() => toMappableCafes(visibleCafes), [visibleCafes]);
+  const missingCoordinateCount = visibleCafes.length - mappableCafes.length;
+  const activeFilterCount = countActiveDiscoverFilters(filters);
+
+  useEffect(() => {
+    if (location && showUserLocation) {
+      mapRef.current?.animateToRegion(
+        { ...location, latitudeDelta: 0.02, longitudeDelta: 0.02 },
+        400
+      );
+    }
+  }, [location, showUserLocation]);
+
+  const centerOnCurrentLocation = async () => {
+    setShowUserLocation(true);
+    const nextLocation = await requestLocation();
+    if (nextLocation) {
+      mapRef.current?.animateToRegion(
+        { ...nextLocation, latitudeDelta: 0.02, longitudeDelta: 0.02 },
+        400
+      );
+    }
+  };
+
+  const stateMessage =
+    locationState === 'denied'
+      ? 'Location permission was denied. Café markers are still available.'
+      : locationState === 'unavailable'
+        ? 'Location services are unavailable. Café markers are still available.'
+        : locationState === 'error'
+          ? 'Couldn’t get your location. Please try again.'
+          : null;
+
+  return (
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+      <MapView
+        ref={mapRef}
+        initialRegion={chennaiRegion}
+        showsUserLocation={showUserLocation && Boolean(location)}
+        showsMyLocationButton={false}
+        userLocationAnnotationTitle="Your location"
+        style={StyleSheet.absoluteFill}>
+        {mappableCafes.map((cafe) => (
+          <Marker
+            key={cafe.id}
+            coordinate={{ latitude: cafe.latitude, longitude: cafe.longitude }}
+            title={cafe.cafe.name}
+            description={cafe.branchName ?? undefined}
+            pinColor={theme.accent}
+            onPress={() => router.push({ pathname: '/cafe/[id]', params: { id: cafe.id } })}
+          />
+        ))}
+      </MapView>
+
+      <SafeAreaView edges={['top']} pointerEvents="box-none" style={styles.overlay}>
+        <View style={[styles.header, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View>
+            <ThemedText type="title" style={styles.title}>Café Map</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              {mappableCafes.length} of {cafes.length} cafés shown
+            </ThemedText>
+          </View>
+          <View style={styles.headerActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Open filters, ${activeFilterCount} active`}
+              onPress={() => setFilterSheetVisible(true)}
+              style={[styles.smallButton, { borderColor: theme.border, backgroundColor: theme.backgroundSelected }]}>
+              <ThemedText type="small">Filters · {activeFilterCount}</ThemedText>
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Use my location"
+              accessibilityRole="button"
+              onPress={() => void centerOnCurrentLocation()}
+              style={[styles.locationButton, { backgroundColor: theme.primary }]}>
+              <ThemedText type="small" themeColor="textOnPrimary">Locate</ThemedText>
+            </Pressable>
+          </View>
+        </View>
+
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Open OpenStreetMap attribution and license"
+          onPress={() => void Linking.openURL('https://www.openstreetmap.org/copyright')}
+          style={styles.attribution}>
+          <ThemedText type="small" themeColor="textSecondary">
+            Location data © OpenStreetMap contributors · ODbL 1.0
+          </ThemedText>
+        </Pressable>
+
+        {stateMessage ? (
+          <View style={[styles.notice, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <ThemedText type="small" themeColor="textSecondary">{stateMessage}</ThemedText>
+          </View>
+        ) : null}
+
+        {isLoading ? (
+          <MapNotice title="Loading cafés…" />
+        ) : hasError && cafes.length === 0 ? (
+          <MapNotice title="Couldn’t load cafés" actionLabel="Retry" onAction={() => void refresh()} />
+        ) : cafes.length === 0 ? (
+          <MapNotice title="No cafés yet" detail="Check back soon for new Chennai picks." />
+        ) : visibleCafes.length === 0 ? (
+          <MapNotice title="No cafés match" detail="Try adjusting the active filters." />
+        ) : missingCoordinateCount > 0 ? (
+          <MapNotice title={`${missingCoordinateCount} ${missingCoordinateCount === 1 ? 'café is' : 'cafés are'} missing a map location`} />
+        ) : isRefreshing ? (
+          <MapNotice title="Refreshing catalogue…" />
+        ) : null}
+      </SafeAreaView>
+      <CafeFilterSheet
+        visible={filterSheetVisible}
+        filters={filters}
+        setFilters={setFilters}
+        activeFilterCount={activeFilterCount}
+        resultCount={visibleCafes.length}
+        onClose={() => setFilterSheetVisible(false)}
+      />
+    </View>
+  );
+}
+
+type MapNoticeProps = { title: string; detail?: string; actionLabel?: string; onAction?: () => void };
+
+function MapNotice({ title, detail, actionLabel, onAction }: MapNoticeProps) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.notice, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+      <ThemedText type="subtitle" style={styles.noticeTitle}>{title}</ThemedText>
+      {detail ? <ThemedText type="small" themeColor="textSecondary">{detail}</ThemedText> : null}
+      {actionLabel && onAction ? (
+        <Pressable accessibilityRole="button" onPress={onAction} style={[styles.retryButton, { backgroundColor: theme.primary }]}>
+          <ThemedText type="small" themeColor="textOnPrimary">{actionLabel}</ThemedText>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  overlay: { flex: 1, paddingHorizontal: 16, paddingTop: 12 },
+  header: { alignItems: 'center', borderWidth: 1, borderRadius: 20, flexDirection: 'row', justifyContent: 'space-between', padding: 14 },
+  title: { fontSize: 24, lineHeight: 29 },
+  headerActions: { alignItems: 'center', flexDirection: 'row', gap: 6 },
+  smallButton: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 9, paddingVertical: 9 },
+  locationButton: { borderRadius: 14, paddingHorizontal: 11, paddingVertical: 10 },
+  attribution: { alignSelf: 'center', marginTop: 10, paddingHorizontal: 4 },
+  notice: { alignSelf: 'center', borderWidth: 1, borderRadius: 16, gap: 6, marginTop: 12, maxWidth: 420, padding: 16, width: '100%' },
+  noticeTitle: { fontSize: 18, lineHeight: 24 },
+  retryButton: { alignSelf: 'flex-start', borderRadius: 14, marginTop: 4, paddingHorizontal: 14, paddingVertical: 9 },
+});

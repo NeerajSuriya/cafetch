@@ -1,0 +1,228 @@
+import { useLocalSearchParams } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
+import type { ComponentProps } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+
+import { CafeCard } from '@/components/cafe-card';
+import { CafeFilterSheet } from '@/components/cafe-filter-sheet';
+import { CafeSearchBar } from '@/components/cafe-search-bar';
+import { ThemedText } from '@/components/themed-text';
+import { ScreenContainer } from '@/components/ui/screen-container';
+import {
+  countActiveDiscoverFilters,
+  getSearchSuggestions,
+  searchDiscoverCafes,
+  toDiscoverCafe,
+} from '@/features/discover/cafe-view-model';
+import { useCafeLocation } from '@/hooks/use-cafe-location';
+import { useCatalogue } from '@/hooks/use-catalogue';
+import { useCafeFilters } from '@/hooks/use-cafe-filters';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useRecentSearches } from '@/hooks/use-recent-searches';
+import { useTheme } from '@/hooks/use-theme';
+import { getActiveCafeFilterLabels, getSortLabel } from '@/utils/cafe-filters';
+
+const emptySearchIcon = {
+  ios: 'magnifyingglass',
+  android: 'search',
+  web: 'search',
+} as const satisfies ComponentProps<typeof SymbolView>['name'];
+
+export default function SearchScreen() {
+  const { area: areaParam } = useLocalSearchParams<{ area?: string | string[] }>();
+  const selectedArea = Array.isArray(areaParam) ? areaParam[0] : areaParam;
+  const theme = useTheme();
+  const { filters, setFilters } = useCafeFilters();
+  const { cafes, isLoading, isRefreshing, hasError, refresh } = useCatalogue();
+  const { location, state: locationState, requestLocation } = useCafeLocation();
+  const { recentSearches, rememberSearch } = useRecentSearches();
+  const [filterSheetVisible, setFilterSheetVisible] = useState(false);
+  const [query, setQuery] = useState(selectedArea ?? '');
+  const debouncedQuery = useDebouncedValue(query);
+  const discoverCafes = useMemo(() => cafes.map(toDiscoverCafe), [cafes]);
+  const activeFilterCount = countActiveDiscoverFilters(filters);
+  const results = useMemo(
+    () => searchDiscoverCafes(discoverCafes, filters, debouncedQuery, location),
+    [debouncedQuery, discoverCafes, filters, location]
+  );
+  const suggestions = useMemo(
+    () => getSearchSuggestions(discoverCafes, query, recentSearches),
+    [discoverCafes, query, recentSearches]
+  );
+  const activeLabels = getActiveCafeFilterLabels(filters);
+  const normalizedQuery = debouncedQuery.trim().toLowerCase();
+
+  useEffect(() => {
+    if ((filters.maxDistanceKm !== null || filters.sortBy === 'nearest') && !location && !locationState) {
+      void requestLocation();
+    }
+  }, [filters.maxDistanceKm, filters.sortBy, location, locationState, requestLocation]);
+
+  useEffect(() => {
+    if (selectedArea !== undefined) setQuery(selectedArea);
+  }, [selectedArea]);
+
+  const submitSearch = () => {
+    const submitted = query.trim();
+    setQuery(submitted);
+    if (submitted) rememberSearch(submitted);
+  };
+
+  const header = (
+    <>
+      <ThemedText type="small" themeColor="accent" style={styles.eyebrow}>
+        DISCOVER  /  SEARCH
+      </ThemedText>
+      <ThemedText type="title" style={styles.heading}>
+        Find your coffee spot.
+      </ThemedText>
+      <CafeSearchBar
+        mode="input"
+        value={query}
+        onChangeText={setQuery}
+        onSubmit={submitSearch}
+        onClear={() => setQuery('')}
+      />
+
+      {suggestions.length > 0 && query.trim().length < 3 ? (
+        <View style={styles.suggestions}>
+          <ThemedText type="small" themeColor="textSecondary">
+            {recentSearches.length > 0 && !query.trim() ? 'Recent searches' : 'Suggestions'}
+          </ThemedText>
+          <View style={styles.suggestionList}>
+            {suggestions.map((suggestion) => (
+              <Pressable
+                key={suggestion}
+                accessibilityRole="button"
+                onPress={() => {
+                  setQuery(suggestion);
+                  rememberSearch(suggestion);
+                }}
+                style={[styles.suggestion, { borderColor: theme.border, backgroundColor: theme.surface }]}>
+                <ThemedText type="small">{suggestion}</ThemedText>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      <View style={styles.filterRow}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setFilterSheetVisible(true)}
+          style={[styles.filterButton, { backgroundColor: theme.backgroundSelected, borderColor: theme.accent }]}>
+          <ThemedText type="small">Filters · {activeFilterCount}</ThemedText>
+        </Pressable>
+        <ThemedText type="small" themeColor="textSecondary">
+          Sort: {getSortLabel(filters.sortBy)}
+        </ThemedText>
+      </View>
+      {activeLabels.length > 0 ? (
+        <View style={styles.activeLabels}>
+          {activeLabels.map((label) => (
+            <View key={label} style={[styles.activeLabel, { backgroundColor: theme.backgroundSelected }]}>
+              <ThemedText type="small" themeColor="textSecondary">{label}</ThemedText>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {filters.maxDistanceKm !== null && !location ? (
+        <ThemedText type="small" themeColor="textSecondary" style={styles.locationNotice}>
+          {locationState ? 'Location is unavailable, so distance results are hidden.' : 'Getting your location for distance results…'}
+        </ThemedText>
+      ) : null}
+
+      <View style={styles.resultsHeader}>
+        <ThemedText type="subtitle" style={styles.resultsTitle}>
+          {normalizedQuery || activeFilterCount > 0 ? 'Matching cafés' : 'Cafés to Explore'}
+        </ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          {normalizedQuery
+            ? `${results.length} ${results.length === 1 ? 'café' : 'cafés'} for “${debouncedQuery.trim()}”`
+            : `${results.length} ${results.length === 1 ? 'café' : 'cafés'} · browse all of our Chennai picks`}
+          {activeFilterCount > 0 ? ` · ${activeFilterCount} active` : ''}
+        </ThemedText>
+        {isRefreshing && cafes.length > 0 ? (
+          <ThemedText type="small" themeColor="textSecondary">Refreshing catalogue…</ThemedText>
+        ) : null}
+      </View>
+    </>
+  );
+
+  return (
+    <ScreenContainer>
+      <FlatList
+        data={results}
+        keyExtractor={(cafe) => cafe.id}
+        renderItem={({ item }) => <CafeCard cafe={item} />}
+        ListHeaderComponent={header}
+        ListEmptyComponent={
+          isLoading ? (
+            <View style={[styles.emptyState, { borderColor: theme.border }]}>
+              <ThemedText type="subtitle" style={styles.emptyTitle}>Loading cafés…</ThemedText>
+            </View>
+          ) : hasError && cafes.length === 0 ? (
+            <View style={[styles.emptyState, { borderColor: theme.border }]}>
+              <ThemedText type="subtitle" style={styles.emptyTitle}>Couldn’t load cafés</ThemedText>
+              <ThemedText type="default" themeColor="textSecondary" style={styles.emptyCopy}>Check your connection and try again.</ThemedText>
+              <Pressable onPress={() => void refresh()} style={[styles.retryButton, { backgroundColor: theme.primary }]}>
+                <ThemedText type="small" themeColor="textOnPrimary">Retry</ThemedText>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={[styles.emptyState, { borderColor: theme.border }]}>
+              <View style={[styles.emptyIcon, { backgroundColor: theme.backgroundSelected }]}>
+                <SymbolView name={emptySearchIcon} size={24} tintColor={theme.accent} />
+              </View>
+              <ThemedText type="subtitle" style={styles.emptyTitle}>{normalizedQuery ? 'No cafés found' : 'No cafés to explore yet'}</ThemedText>
+              <ThemedText type="default" themeColor="textSecondary" style={styles.emptyCopy}>
+                {normalizedQuery ? 'Try another café name or area, or adjust active filters.' : 'Try adjusting or clearing active filters.'}
+              </ThemedText>
+            </View>
+          )
+        }
+        contentContainerStyle={styles.content}
+        ItemSeparatorComponent={() => <View style={styles.cardSeparator} />}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        removeClippedSubviews
+        refreshing={isRefreshing && cafes.length > 0}
+        onRefresh={() => void refresh()}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      />
+      <CafeFilterSheet
+        visible={filterSheetVisible}
+        filters={filters}
+        setFilters={setFilters}
+        activeFilterCount={activeFilterCount}
+        resultCount={results.length}
+        onClose={() => setFilterSheetVisible(false)}
+      />
+    </ScreenContainer>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { paddingBottom: 24 },
+  eyebrow: { letterSpacing: 1.5, marginBottom: 10 },
+  heading: { fontSize: 32, lineHeight: 38, marginBottom: 20 },
+  suggestions: { gap: 8, marginTop: -8, marginBottom: 12 },
+  suggestionList: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  suggestion: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 },
+  filterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14 },
+  filterButton: { borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8 },
+  activeLabels: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 9 },
+  activeLabel: { borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5 },
+  locationNotice: { marginTop: 8 },
+  resultsHeader: { marginTop: 28, marginBottom: 14, gap: 3 },
+  resultsTitle: { fontSize: 23, lineHeight: 30 },
+  cardSeparator: { height: 14 },
+  emptyState: { alignItems: 'center', borderWidth: 1, borderRadius: 20, paddingHorizontal: 24, paddingVertical: 32 },
+  emptyIcon: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  emptyTitle: { fontSize: 21, lineHeight: 28 },
+  emptyCopy: { marginTop: 6, textAlign: 'center' },
+  retryButton: { borderRadius: 16, marginTop: 16, paddingHorizontal: 16, paddingVertical: 10 },
+});

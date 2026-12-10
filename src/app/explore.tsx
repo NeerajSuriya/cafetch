@@ -1,0 +1,273 @@
+import { router } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
+import { useEffect, useMemo, useState, type ComponentProps } from 'react';
+import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+
+import { CafeCard } from '@/components/cafe-card';
+import { CafeFilterSheet } from '@/components/cafe-filter-sheet';
+import { CafeSearchBar } from '@/components/cafe-search-bar';
+import { ThemedText } from '@/components/themed-text';
+import { ScreenContainer } from '@/components/ui/screen-container';
+import { Surface } from '@/components/ui/surface';
+import {
+  countActiveDiscoverFilters,
+  filterDiscoverCafes,
+  getAvailableAreas,
+  sortDiscoverCafes,
+  toDiscoverCafe,
+} from '@/features/discover/cafe-view-model';
+import { useCafeLocation } from '@/hooks/use-cafe-location';
+import { useCatalogue } from '@/hooks/use-catalogue';
+import { useCafeFilters } from '@/hooks/use-cafe-filters';
+import { useTheme } from '@/hooks/use-theme';
+import { getActiveCafeFilterLabels, getSortLabel } from '@/utils/cafe-filters';
+
+const icons = {
+  arrow: { ios: 'arrow.up.right', android: 'north_east', web: 'north_east' },
+} as const satisfies Record<string, ComponentProps<typeof SymbolView>['name']>;
+
+const quickFilters = ['Rating', 'Budget', 'Parking'];
+
+export default function ExploreScreen() {
+  const theme = useTheme();
+  const { filters, setFilters } = useCafeFilters();
+  const { cafes, isLoading, isRefreshing, hasError, isStale, refresh } = useCatalogue();
+  const { location, state: locationState, requestLocation } = useCafeLocation();
+  const [filterSheetVisible, setFilterSheetVisible] = useState(false);
+  const activeFilterCount = countActiveDiscoverFilters(filters);
+  const discoverCafes = useMemo(() => cafes.map(toDiscoverCafe), [cafes]);
+  const availableAreas = useMemo(() => getAvailableAreas(discoverCafes), [discoverCafes]);
+  const filteredCafes = useMemo(
+    () => sortDiscoverCafes(filterDiscoverCafes(discoverCafes, filters, location), filters.sortBy, location),
+    [discoverCafes, filters, location]
+  );
+  const activeLabels = getActiveCafeFilterLabels(filters);
+
+  useEffect(() => {
+    if ((filters.maxDistanceKm !== null || filters.sortBy === 'nearest') && !location && !locationState) {
+      void requestLocation();
+    }
+  }, [filters.maxDistanceKm, filters.sortBy, location, locationState, requestLocation]);
+
+  const header = (
+    <>
+      <View style={styles.header}>
+        <ThemedText type="small" themeColor="accent" style={styles.eyebrow}>
+          CAFETCH  /  CHENNAI
+        </ThemedText>
+        <ThemedText type="title" style={styles.heading}>
+          Find your coffee spot.
+        </ThemedText>
+        <ThemedText type="default" themeColor="textSecondary" style={styles.subtitle}>
+          Discover cafés worth exploring.
+        </ThemedText>
+      </View>
+
+      <CafeSearchBar mode="launcher" onPress={() => router.push('/search')} />
+
+      <View style={styles.filterHeading}>
+        <ThemedText type="small" themeColor="textSecondary">
+          FILTER CAFÉS
+        </ThemedText>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setFilterSheetVisible(true)}
+          style={styles.activeFilterButton}>
+          <ThemedText type="small" themeColor="accent">
+            {activeFilterCount} active
+          </ThemedText>
+        </Pressable>
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterList}>
+        <Pressable
+          accessibilityLabel={`Open filters, ${activeFilterCount} active`}
+          accessibilityRole="button"
+          onPress={() => setFilterSheetVisible(true)}
+          style={[styles.filterChip, { backgroundColor: theme.backgroundSelected, borderColor: theme.accent }]}>
+          <ThemedText type="small">Filters · {activeFilterCount}</ThemedText>
+        </Pressable>
+        {quickFilters.map((filter) => {
+          const selected =
+            (filter === 'Rating' && filters.minRating !== null) ||
+            (filter === 'Budget' && filters.maxPriceLevel !== null) ||
+            (filter === 'Parking' && filters.parkingOnly);
+          const value =
+            filter === 'Rating' && filters.minRating !== null
+              ? ` ${filters.minRating.toFixed(1)}+`
+              : filter === 'Budget' && filters.maxPriceLevel !== null
+                ? ` ${'₹'.repeat(filters.maxPriceLevel)} max`
+                : '';
+
+          return (
+            <Pressable
+              key={filter}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              onPress={() => setFilterSheetVisible(true)}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: selected ? theme.backgroundSelected : theme.surface,
+                  borderColor: selected ? theme.accent : theme.border,
+                },
+              ]}>
+              <ThemedText type="small" themeColor={selected ? 'text' : 'textSecondary'}>
+                {filter}{value}
+              </ThemedText>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      {activeLabels.length > 0 || filters.sortBy !== 'recommended' ? (
+        <View style={styles.activeLabels}>
+          {[...activeLabels, `Sort: ${getSortLabel(filters.sortBy)}`].map((label) => (
+            <View key={label} style={[styles.activeLabel, { backgroundColor: theme.backgroundSelected }]}>
+              <ThemedText type="small" themeColor="textSecondary">
+                {label}
+              </ThemedText>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {filters.maxDistanceKm !== null && !location ? (
+        <ThemedText type="small" themeColor="textSecondary" style={styles.locationNotice}>
+          {locationState ? 'Location is unavailable, so distance results are hidden.' : 'Getting your location for distance results…'}
+        </ThemedText>
+      ) : null}
+
+      <View style={styles.section}>
+        <ThemedText type="subtitle" style={styles.sectionTitle}>
+          Popular Areas
+        </ThemedText>
+        {availableAreas.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalList}>
+            {availableAreas.map((area, index) => (
+              <Pressable
+                key={area}
+                accessibilityLabel={`Search cafés in ${area}`}
+                accessibilityRole="button"
+                onPress={() => router.push({ pathname: '/search', params: { area } })}
+                style={({ pressed }) => pressed && styles.pressed}>
+                <Surface style={styles.areaCard}>
+                  <View style={styles.cardTopline}>
+                    <ThemedText type="small" themeColor="accent" style={styles.cardEyebrow}>
+                      {String(index + 1).padStart(2, '0')}  /  CHENNAI
+                    </ThemedText>
+                    <SymbolView name={icons.arrow} size={16} tintColor={theme.textSecondary} />
+                  </View>
+                  <ThemedText type="subtitle" style={styles.areaName}>
+                    {area}
+                  </ThemedText>
+                </Surface>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : (
+          <Surface style={styles.dataEmpty}>
+            <ThemedText type="subtitle">{hasError ? 'Areas unavailable' : 'No areas available yet'}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              {hasError ? 'Retry the café catalogue to load areas.' : 'Published cafés will appear here when available.'}
+            </ThemedText>
+          </Surface>
+        )}
+      </View>
+
+      <View style={styles.sectionHeader}>
+        <ThemedText type="subtitle" style={styles.sectionTitle}>
+          Cafés to Explore
+        </ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          {filteredCafes.length} {filteredCafes.length === 1 ? 'café' : 'cafés'}
+        </ThemedText>
+      </View>
+      {isStale ? (
+        <ThemedText type="small" themeColor="textSecondary" style={styles.cacheNotice}>
+          Showing saved cafés while we refresh the catalogue.
+        </ThemedText>
+      ) : null}
+      {isRefreshing && cafes.length > 0 ? (
+        <ThemedText type="small" themeColor="textSecondary" style={styles.cacheNotice}>
+          Refreshing catalogue…
+        </ThemedText>
+      ) : null}
+    </>
+  );
+
+  return (
+    <ScreenContainer>
+      <FlatList
+        data={filteredCafes}
+        keyExtractor={(cafe) => cafe.id}
+        renderItem={({ item }) => <CafeCard cafe={item} />}
+        ListHeaderComponent={header}
+        ListEmptyComponent={
+          isLoading ? (
+            <View style={[styles.noCafes, { borderColor: theme.border }]}>
+              <ThemedText type="subtitle" style={styles.noCafesTitle}>Loading cafés…</ThemedText>
+            </View>
+          ) : hasError && cafes.length === 0 ? (
+            <View style={[styles.noCafes, { borderColor: theme.border }]}>
+              <ThemedText type="subtitle" style={styles.noCafesTitle}>Couldn’t load cafés</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">Check your connection and try again.</ThemedText>
+              <Pressable onPress={() => void refresh()} style={[styles.retryButton, { backgroundColor: theme.primary }]}>
+                <ThemedText type="small" themeColor="textOnPrimary">Retry</ThemedText>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={[styles.noCafes, { borderColor: theme.border }]}>
+              <ThemedText type="subtitle" style={styles.noCafesTitle}>No cafés match</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">Try adjusting or clearing your filters.</ThemedText>
+            </View>
+          )
+        }
+        contentContainerStyle={styles.listContent}
+        ItemSeparatorComponent={() => <View style={styles.cardSeparator} />}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        removeClippedSubviews
+        refreshing={isRefreshing && cafes.length > 0}
+        onRefresh={() => void refresh()}
+        showsVerticalScrollIndicator={false}
+      />
+      <CafeFilterSheet
+        visible={filterSheetVisible}
+        filters={filters}
+        setFilters={setFilters}
+        activeFilterCount={activeFilterCount}
+        resultCount={filteredCafes.length}
+        onClose={() => setFilterSheetVisible(false)}
+      />
+    </ScreenContainer>
+  );
+}
+
+const styles = StyleSheet.create({
+  listContent: { paddingBottom: 24 },
+  header: { marginBottom: 22 },
+  eyebrow: { letterSpacing: 1.5, marginBottom: 10 },
+  heading: { fontSize: 34, lineHeight: 40, maxWidth: 360 },
+  subtitle: { marginTop: 8 },
+  filterHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14 },
+  activeFilterButton: { paddingHorizontal: 8, paddingVertical: 4 },
+  filterList: { gap: 8, paddingTop: 6, paddingBottom: 2 },
+  filterChip: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 9 },
+  activeLabels: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 9 },
+  activeLabel: { borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5 },
+  locationNotice: { marginTop: 8 },
+  section: { marginTop: 30 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 30 },
+  sectionTitle: { fontSize: 23, lineHeight: 30, marginBottom: 14 },
+  horizontalList: { gap: 12, paddingRight: 24 },
+  pressed: { opacity: 0.78 },
+  dataEmpty: { gap: 6, padding: 20 },
+  areaCard: { width: 164, minHeight: 122, padding: 16, justifyContent: 'space-between' },
+  cardTopline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  cardEyebrow: { fontSize: 10, lineHeight: 14, letterSpacing: 1 },
+  areaName: { fontSize: 19, lineHeight: 25 },
+  cardSeparator: { height: 14 },
+  noCafes: { borderWidth: 1, borderRadius: 20, padding: 24, gap: 6, alignItems: 'center' },
+  noCafesTitle: { fontSize: 20, lineHeight: 26 },
+  retryButton: { borderRadius: 16, marginTop: 8, paddingHorizontal: 16, paddingVertical: 10 },
+  cacheNotice: { marginTop: -7, marginBottom: 10 },
+});
