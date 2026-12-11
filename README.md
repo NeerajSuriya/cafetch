@@ -46,14 +46,28 @@ curl --fail https://cafetch-api.onrender.com/health
 curl --fail 'https://cafetch-api.onrender.com/v1/cafes?city=Chennai&page=1&pageSize=1'
 ```
 
-For a hosted Android APK, use the public API profile:
+For a hosted Android APK, MapLibre uses the free OpenFreeMap Liberty style and
+requires no Google Maps key or paid service:
 
 ```bash
 npx eas-cli@latest build --platform android --profile render-apk
 ```
 
-The profile embeds only the public `EXPO_PUBLIC_API_BASE_URL`; Neon and Admin
-Dashboard credentials stay in Render environment variables.
+The native MapLibre package is configured through `app.config.js`, while the
+existing web fallback remains in `src/app/map.web.tsx`. OpenFreeMap attribution
+is displayed in the map screen and the MapLibre attribution control remains
+enabled. Expo Go does not include MapLibre's native module, so use this standalone
+APK or an EAS development build for Android map testing.
+
+## Checkpoint 5 physical-device validation
+
+The standalone Android APK was tested on a physical Android device. The app
+launched successfully and the existing Cafetch features passed device testing,
+including catalogue discovery, search and filters, map markers, café detail
+navigation, current-location behavior, favorites, and external directions.
+
+This branch is ready for review. Do not tag `v0.1.0` until the pull request is
+approved and merged into `main`.
 
 In the output, you'll find options to open the app in a
 

@@ -1,7 +1,12 @@
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
-import MapView, { Marker, type Region } from 'react-native-maps';
+import {
+  Camera,
+  Map as MapLibreView,
+  Marker,
+  type CameraRef,
+} from '@maplibre/maplibre-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CafeFilterSheet } from '@/components/cafe-filter-sheet';
@@ -13,16 +18,13 @@ import { useCatalogue } from '@/hooks/use-catalogue';
 import { useCafeFilters } from '@/hooks/use-cafe-filters';
 import { useTheme } from '@/hooks/use-theme';
 
-const chennaiRegion: Region = {
-  latitude: 13.0827,
-  longitude: 80.2707,
-  latitudeDelta: 0.16,
-  longitudeDelta: 0.16,
-};
+const openFreeMapStyle = 'https://tiles.openfreemap.org/styles/liberty';
+const chennaiCenter: [number, number] = [80.2707, 13.0827];
+const chennaiZoom = 11;
 
 export default function MapScreen() {
   const theme = useTheme();
-  const mapRef = useRef<MapView>(null);
+  const cameraRef = useRef<CameraRef>(null);
   const { filters, setFilters } = useCafeFilters();
   const { cafes, isLoading, isRefreshing, hasError, refresh } = useCatalogue();
   const { location, state: locationState, requestLocation } = useCafeLocation();
@@ -43,10 +45,11 @@ export default function MapScreen() {
 
   useEffect(() => {
     if (location && showUserLocation) {
-      mapRef.current?.animateToRegion(
-        { ...location, latitudeDelta: 0.02, longitudeDelta: 0.02 },
-        400
-      );
+      cameraRef.current?.easeTo({
+        center: [location.longitude, location.latitude],
+        zoom: 14,
+        duration: 400,
+      });
     }
   }, [location, showUserLocation]);
 
@@ -54,10 +57,11 @@ export default function MapScreen() {
     setShowUserLocation(true);
     const nextLocation = await requestLocation();
     if (nextLocation) {
-      mapRef.current?.animateToRegion(
-        { ...nextLocation, latitudeDelta: 0.02, longitudeDelta: 0.02 },
-        400
-      );
+      cameraRef.current?.easeTo({
+        center: [nextLocation.longitude, nextLocation.latitude],
+        zoom: 14,
+        duration: 400,
+      });
     }
   };
 
@@ -72,24 +76,27 @@ export default function MapScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
-      <MapView
-        ref={mapRef}
-        initialRegion={chennaiRegion}
-        showsUserLocation={showUserLocation && Boolean(location)}
-        showsMyLocationButton={false}
-        userLocationAnnotationTitle="Your location"
+      <MapLibreView
+        mapStyle={openFreeMapStyle}
+        attribution
+        logo
         style={StyleSheet.absoluteFill}>
+        <Camera initialViewState={{ center: chennaiCenter, zoom: chennaiZoom }} ref={cameraRef} />
         {mappableCafes.map((cafe) => (
           <Marker
             key={cafe.id}
-            coordinate={{ latitude: cafe.latitude, longitude: cafe.longitude }}
-            title={cafe.cafe.name}
-            description={cafe.branchName ?? undefined}
-            pinColor={theme.accent}
-            onPress={() => router.push({ pathname: '/cafe/[id]', params: { id: cafe.id } })}
-          />
+            id={cafe.id}
+            lngLat={[cafe.longitude, cafe.latitude]}
+            onPress={() => router.push({ pathname: '/cafe/[id]', params: { id: cafe.id } })}>
+            <View style={[styles.marker, { backgroundColor: theme.accent, borderColor: theme.surface }]} />
+          </Marker>
         ))}
-      </MapView>
+        {showUserLocation && location ? (
+          <Marker id="user-location" lngLat={[location.longitude, location.latitude]}>
+            <View style={[styles.userLocationMarker, { backgroundColor: theme.primary, borderColor: theme.surface }]} />
+          </Marker>
+        ) : null}
+      </MapLibreView>
 
       <SafeAreaView edges={['top']} pointerEvents="box-none" style={styles.overlay}>
         <View style={[styles.header, { backgroundColor: theme.surface, borderColor: theme.border }]}>
@@ -119,11 +126,11 @@ export default function MapScreen() {
 
         <Pressable
           accessibilityRole="link"
-          accessibilityLabel="Open OpenStreetMap attribution and license"
-          onPress={() => void Linking.openURL('https://www.openstreetmap.org/copyright')}
+          accessibilityLabel="Open OpenFreeMap attribution and license"
+          onPress={() => void Linking.openURL('https://openfreemap.org/')}
           style={styles.attribution}>
           <ThemedText type="small" themeColor="textSecondary">
-            Location data © OpenStreetMap contributors · ODbL 1.0
+            OpenFreeMap © OpenMapTiles · Data from OpenStreetMap
           </ThemedText>
         </Pressable>
 
@@ -185,6 +192,8 @@ const styles = StyleSheet.create({
   smallButton: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 9, paddingVertical: 9 },
   locationButton: { borderRadius: 14, paddingHorizontal: 11, paddingVertical: 10 },
   attribution: { alignSelf: 'center', marginTop: 10, paddingHorizontal: 4 },
+  marker: { borderWidth: 3, borderRadius: 10, height: 20, width: 20 },
+  userLocationMarker: { borderWidth: 3, borderRadius: 9, height: 18, width: 18 },
   notice: { alignSelf: 'center', borderWidth: 1, borderRadius: 16, gap: 6, marginTop: 12, maxWidth: 420, padding: 16, width: '100%' },
   noticeTitle: { fontSize: 18, lineHeight: 24 },
   retryButton: { alignSelf: 'flex-start', borderRadius: 14, marginTop: 4, paddingHorizontal: 14, paddingVertical: 9 },
