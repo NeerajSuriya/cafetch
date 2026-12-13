@@ -34,8 +34,6 @@ export type CafeBranch = {
   amenities: string[];
   editorialSummary: string | null;
   featured: boolean;
-  popularityScore: number | null;
-  areaPopularityScore: number | null;
   primaryPhoto: CafePhotoSummary | null;
   tags: EditorialTag[];
 };
@@ -313,16 +311,13 @@ async function get<T>(path: string, query?: QueryParameters, cacheTtlMs = 0): Pr
   }
 }
 
-async function listAllCafes(
-  parameters: Omit<ListCafesParameters, 'page' | 'pageSize'> = {},
-  cacheTtlMs = responseCacheTtlMs
-): Promise<CafeBranch[]> {
+async function listAllCafes(parameters: Omit<ListCafesParameters, 'page' | 'pageSize'> = {}): Promise<CafeBranch[]> {
   const cafes: CafeBranch[] = [];
   let page = 1;
   let totalPages = 1;
 
   do {
-    const response = await api.listCafes({ ...parameters, page, pageSize: 100 }, cacheTtlMs);
+    const response = await api.listCafes({ ...parameters, page, pageSize: 100 });
     cafes.push(...response.data);
     totalPages = Math.max(1, Number(response.pagination.totalPages) || 1);
     page += 1;
@@ -333,8 +328,8 @@ async function listAllCafes(
 
 export const api = {
   getHealth: () => get<HealthResponse>('health'),
-  listCafes: (parameters: ListCafesParameters = {}, cacheTtlMs = responseCacheTtlMs) =>
-    get<ListCafesResponse>('v1/cafes', parameters, cacheTtlMs),
+  listCafes: (parameters: ListCafesParameters = {}) =>
+    get<ListCafesResponse>('v1/cafes', parameters, responseCacheTtlMs),
   listAllCafes,
   getCafe: (id: string) =>
     get<CafeDetailResponse>(`v1/cafes/${encodeURIComponent(id)}`, undefined, responseCacheTtlMs),

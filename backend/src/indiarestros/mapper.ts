@@ -144,7 +144,15 @@ export function parseHours(rawHours: string | undefined): unknown | null {
 
 export function extractBranchName(name: string, locality?: string): string | null {
   if (!locality) return null;
-  return name.trim() || null;
+
+  const locLower = locality.toLowerCase();
+  const nameLower = name.toLowerCase();
+
+  if (nameLower.includes(locLower)) {
+    return name;
+  }
+
+  return `${name} - ${locality}`;
 }
 
 export function mapRestaurantToBranch(

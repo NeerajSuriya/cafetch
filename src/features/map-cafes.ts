@@ -1,5 +1,4 @@
 import type { CafeBranch } from '@/api/client';
-import { getCafeBranchDisplayName } from './discover/cafe-view-model.ts';
 
 export type MappableCafe = CafeBranch & {
   latitude: number;
@@ -24,6 +23,5 @@ export function toMappableCafes(cafes: CafeBranch[]): MappableCafe[] {
 }
 
 export function mapCafeName(cafe: CafeBranch): string {
-  const branchName = getCafeBranchDisplayName(cafe.cafe.name, cafe.branchName);
-  return branchName ? `${cafe.cafe.name} · ${branchName}` : cafe.cafe.name;
+  return cafe.branchName ? `${cafe.cafe.name} · ${cafe.branchName}` : cafe.cafe.name;
 }

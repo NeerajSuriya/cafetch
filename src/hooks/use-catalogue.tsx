@@ -4,7 +4,7 @@ import type { PropsWithChildren } from 'react';
 
 import { api, type CafeBranch } from '@/api/client';
 
-const CATALOGUE_STORAGE_KEY = 'cafetch.catalogue.v3';
+const CATALOGUE_STORAGE_KEY = 'cafetch.catalogue.v1';
 
 type CatalogueCache = {
   savedAt: number;
@@ -44,7 +44,7 @@ export function CatalogueProvider({ children }: PropsWithChildren) {
       }
 
       try {
-        const nextCafes = await api.listAllCafes({ city: 'Chennai' }, 0);
+        const nextCafes = await api.listAllCafes({ city: 'Chennai' });
         const savedAt = Date.now();
 
         if (!mountedRef.current) return;

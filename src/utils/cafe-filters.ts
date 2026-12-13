@@ -5,7 +5,7 @@ export type CafeLocation = {
   longitude: number;
 };
 
-export type SortOption = 'popularity' | 'nearest' | 'highest-rated' | 'budget-low' | 'budget-high';
+export type SortOption = 'recommended' | 'nearest' | 'highest-rated' | 'budget-low' | 'budget-high';
 
 export type CafeFilters = {
   minRating: number | null;
@@ -25,7 +25,7 @@ export function createDefaultCafeFilters(): CafeFilters {
     aestheticTags: [],
     parkingOnly: false,
     openNow: false,
-    sortBy: 'popularity',
+    sortBy: 'recommended',
   };
 }
 
@@ -52,7 +52,7 @@ export function getActiveCafeFilterLabels(filters: CafeFilters): string[] {
 
 export function getSortLabel(sortBy: SortOption): string {
   return {
-    popularity: 'Popularity',
+    recommended: 'Recommended',
     nearest: 'Nearest first',
     'highest-rated': 'Highest rated',
     'budget-low': 'Budget low to high',

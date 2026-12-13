@@ -40,9 +40,9 @@ test('pickBestRating handles zero counts', () => {
   assert.deepEqual(result, { src: 'google', value: 4.0, count: 0 });
 });
 
-test('extractBranchName does not fabricate a source-locality suffix', () => {
-  assert.equal(extractBranchName('Soroco House', 'Anna Nagar'), 'Soroco House');
-  assert.equal(extractBranchName('KUP Coffee Roasters', 'Teynampet'), 'KUP Coffee Roasters');
+test('extractBranchName returns branch name with locality', () => {
+  assert.equal(extractBranchName('Soroco House', 'Anna Nagar'), 'Soroco House - Anna Nagar');
+  assert.equal(extractBranchName('KUP Coffee Roasters', 'Teynampet'), 'KUP Coffee Roasters - Teynampet');
   assert.equal(extractBranchName('Test Cafe', undefined), null);
 });
 
@@ -88,7 +88,7 @@ test('mapRestaurantToBranch maps all fields correctly', () => {
   const branch = mapRestaurantToBranch(fixtureRestaurantDetail);
 
   assert.equal(branch.cafe_name, 'Soroco House');
-  assert.equal(branch.branch_name, 'Soroco House');
+  assert.equal(branch.branch_name, 'Soroco House - Anna Nagar');
   assert.equal(branch.address, '68/1, AD Block 2nd Street, Shanthi Colony, Anna Nagar West, Chennai, Tamil Nadu 600040');
   assert.equal(branch.area, 'Anna Nagar');
   assert.equal(branch.city, 'Chennai');

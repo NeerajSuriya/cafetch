@@ -1,8 +1,12 @@
-import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
-import type { CameraRef } from '@maplibre/maplibre-react-native';
+import {
+  Camera,
+  Map as MapLibreView,
+  Marker,
+  type CameraRef,
+} from '@maplibre/maplibre-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CafeFilterSheet } from '@/components/cafe-filter-sheet';
@@ -18,25 +22,7 @@ const openFreeMapStyle = 'https://tiles.openfreemap.org/styles/liberty';
 const chennaiCenter: [number, number] = [80.2707, 13.0827];
 const chennaiZoom = 11;
 
-type MapLibreModule = typeof import('@maplibre/maplibre-react-native');
-
-function loadMapLibre(): MapLibreModule {
-  // The require must stay lazy so Expo Go never initializes MapLibre's native module.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require('@maplibre/maplibre-react-native') as MapLibreModule;
-}
-
 export default function MapScreen() {
-  // appOwnership is deprecated, but remains the SDK 58 Expo-Go-only signal.
-  if (Constants.appOwnership === 'expo') {
-    return <MapUnavailable />;
-  }
-
-  return <NativeMapScreen />;
-}
-
-function NativeMapScreen() {
-  const { Camera, Map: MapLibreView, Marker } = loadMapLibre();
   const theme = useTheme();
   const cameraRef = useRef<CameraRef>(null);
   const { filters, setFilters } = useCafeFilters();
@@ -180,23 +166,6 @@ function NativeMapScreen() {
   );
 }
 
-function MapUnavailable() {
-  const theme = useTheme();
-
-  return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
-      <SafeAreaView edges={['top']} style={styles.unavailableContainer}>
-        <View style={[styles.notice, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <ThemedText type="subtitle" style={styles.noticeTitle}>Map unavailable in Expo Go</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            Open Cafetch in a development build to browse cafés on the map.
-          </ThemedText>
-        </View>
-      </SafeAreaView>
-    </View>
-  );
-}
-
 type MapNoticeProps = { title: string; detail?: string; actionLabel?: string; onAction?: () => void };
 
 function MapNotice({ title, detail, actionLabel, onAction }: MapNoticeProps) {
@@ -216,7 +185,6 @@ function MapNotice({ title, detail, actionLabel, onAction }: MapNoticeProps) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  unavailableContainer: { flex: 1, padding: 16 },
   overlay: { flex: 1, paddingHorizontal: 16, paddingTop: 12 },
   header: { alignItems: 'center', borderWidth: 1, borderRadius: 20, flexDirection: 'row', justifyContent: 'space-between', padding: 14 },
   title: { fontSize: 24, lineHeight: 29 },

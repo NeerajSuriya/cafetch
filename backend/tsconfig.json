@@ -11,8 +11,5 @@
     "skipLibCheck": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": [
-    "src/**/*.ts"
-  ],
-  "extends": "expo/tsconfig.base"
+  "include": ["src/**/*.ts"]
 }

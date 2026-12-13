@@ -1,4 +1,4 @@
-import { Link, router, usePathname } from 'expo-router';
+import { Link, usePathname } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import type { ComponentProps } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -48,12 +48,6 @@ export default function AppTabs() {
             return (
               <Link key={tab.href} href={tab.href} asChild>
                 <Pressable
-                  onPress={(event) => {
-                    if (isActive && tab.icon === 'discover') {
-                      event.preventDefault();
-                      router.setParams({ scrollTop: String(Date.now()) });
-                    }
-                  }}
                   accessibilityLabel={tab.label}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: isActive }}
