@@ -19,6 +19,7 @@ function createImportPool() {
       verifiedAt: unknown;
     } | null,
     writeQueries: 0,
+    branchUpdateQueries: [] as string[],
   };
 
   return {
@@ -30,6 +31,9 @@ function createImportPool() {
             text: string,
             values: unknown[] = []
           ): Promise<{ rows: T[] }> {
+            if (text.includes('information_schema.columns')) return { rows: [{ count: '10' }] as T[] };
+            if (text.includes("to_regclass('public.schema_migrations')")) return { rows: [{ table_name: 'schema_migrations' }] as T[] };
+            if (text.includes('SELECT name FROM schema_migrations')) return { rows: [{ name: '005_neighbourhood_resolution.sql' }] as T[] };
             if (text === 'BEGIN' || text === 'COMMIT' || text === 'ROLLBACK') return { rows: [] };
             if (text.includes('SELECT id FROM cafes WHERE id IN')) {
               return { rows: state.cafeId ? [{ id: state.cafeId }] as T[] : [] };
@@ -43,6 +47,8 @@ function createImportPool() {
               return { rows: state.branchId ? [{ id: state.branchId }] as T[] : [] };
             }
             if (text.includes('INSERT INTO cafe_branches')) {
+              const placeholders = [...text.matchAll(/\$(\d+)/g)].map((match) => Number(match[1]));
+              assert.equal(Math.max(...placeholders), values.length);
               state.branchId = String(values[0]);
               state.branchCoordinates = {
                 latitude: values[6],
@@ -54,6 +60,7 @@ function createImportPool() {
               return { rows: [] };
             }
             if (text.includes('UPDATE cafe_branches')) {
+              state.branchUpdateQueries.push(text);
               state.writeQueries++;
               return { rows: [] };
             }
@@ -446,6 +453,46 @@ test('mapper produces deterministic coordinates_verified_at (always null)', () =
   assert.equal(branch2.coordinates_verified_at, null);
 });
 
+test('live imports stop before source fetches or writes when migration 005 is missing', async () => {
+  let sourceCalls = 0;
+  let databaseQueries = 0;
+  const result = await runImport({
+    client: {
+      async searchRestaurants() {
+        sourceCalls++;
+        return fixtureListResponse;
+      },
+      async getRestaurant() {
+        sourceCalls++;
+        return fixtureRestaurantDetail;
+      },
+      async listPlaces() {
+        return { results: [] };
+      },
+    },
+    pool: {
+      async connect() {
+        return {
+          async query<T extends Record<string, unknown> = Record<string, unknown>>(text: string): Promise<{ rows: T[] }> {
+            databaseQueries++;
+            if (text.includes('information_schema.columns')) return { rows: [{ count: '0' }] as T[] };
+            throw new Error(`Unexpected query after migration gate: ${text}`);
+          },
+          release() {},
+        };
+      },
+    },
+    policy: 'personal-development',
+    maxBranches: 1,
+    log: () => {},
+  });
+
+  assert.equal(result.branchesProcessed, 0);
+  assert.equal(sourceCalls, 0);
+  assert.equal(databaseQueries, 1);
+  assert.match(result.errors[0] ?? '', /005_neighbourhood_resolution\.sql is not applied/);
+});
+
 test('approved repeated imports preserve branch and photo UUIDs without duplicates', async () => {
   const { pool, state } = createImportPool();
   const client = createMockClient(new Map([
@@ -476,4 +523,7 @@ test('approved repeated imports preserve branch and photo UUIDs without duplicat
   assert.deepEqual([...state.photos.values()], photoIds);
   assert.equal(state.photos.size, 2);
   assert.ok(state.writeQueries > writesAfterFirstImport);
+  const protectedUpdate = state.branchUpdateQueries.find((query) => query.includes('locality_verification_status')) ?? '';
+  assert.match(protectedUpdate, /WHEN locality_verification_status = 'manually_verified'/);
+  assert.doesNotMatch(protectedUpdate, /canonical_neighbourhood\s*=/);
 });

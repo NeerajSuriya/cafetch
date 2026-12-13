@@ -19,16 +19,26 @@ export type DiscoverCafe = {
   openingHours: unknown;
   editorialSummary: string | null;
   featured: boolean;
+  popularityScore: number | null;
+  areaPopularityScore: number | null;
   primaryPhoto: CafeBranch['primaryPhoto'];
   tags: EditorialTag[];
 };
 
-export function getCafeDisplayName(cafeName: string, branchName: string | null): string {
+export function getCafeBranchDisplayName(cafeName: string, branchName: string | null): string | null {
   const brand = cafeName.trim();
   const branch = branchName?.trim();
 
-  if (!branch || brand.toLowerCase() === branch.toLowerCase()) return brand;
-  return `${brand} — ${branch}`;
+  if (!branch || brand.toLowerCase() === branch.toLowerCase()) return null;
+  if (branch.toLowerCase().startsWith(`${brand} - `.toLowerCase())) return null;
+  return branch;
+}
+
+export function getCafeDisplayName(cafeName: string, branchName: string | null): string {
+  const brand = cafeName.trim();
+  const branch = getCafeBranchDisplayName(brand, branchName);
+
+  return branch ? `${brand} — ${branch}` : brand;
 }
 
 export function toDiscoverCafe(branch: CafeBranch): DiscoverCafe {
@@ -49,13 +59,25 @@ export function toDiscoverCafe(branch: CafeBranch): DiscoverCafe {
     openingHours: branch.openingHours,
     editorialSummary: branch.editorialSummary,
     featured: branch.featured,
+    popularityScore: branch.popularityScore ?? null,
+    areaPopularityScore: branch.areaPopularityScore ?? null,
     primaryPhoto: branch.primaryPhoto ?? null,
     tags: branch.tags ?? [],
   };
 }
 
 export function getAvailableAreas(cafes: DiscoverCafe[]): string[] {
-  return [...new Set(cafes.map((cafe) => cafe.area).filter((area): area is string => Boolean(area)))].sort();
+  const areas = new Map<string, number | null>();
+  for (const cafe of cafes) {
+    if (cafe.area && !areas.has(cafe.area)) areas.set(cafe.area, cafe.areaPopularityScore);
+  }
+
+  return [...areas.entries()]
+    .sort(
+      ([leftArea, leftScore], [rightArea, rightScore]) =>
+        compareNullable(leftScore, rightScore, 'desc') || leftArea.localeCompare(rightArea)
+    )
+    .map(([area]) => area);
 }
 
 export function getAvailableEditorialTags(cafes: DiscoverCafe[]): EditorialTag[] {
@@ -94,7 +116,7 @@ export function sortDiscoverCafes(
     if (sortBy === 'highest-rated') return compareNullable(left.rating, right.rating, 'desc') || compareNames(left, right);
     if (sortBy === 'budget-low') return compareNullable(left.priceLevel, right.priceLevel, 'asc') || compareNames(left, right);
     if (sortBy === 'budget-high') return compareNullable(left.priceLevel, right.priceLevel, 'desc') || compareNames(left, right);
-    return Number(right.featured) - Number(left.featured) || compareNames(left, right);
+    return comparePopularity(left, right);
   });
 }
 
@@ -115,7 +137,7 @@ export function searchDiscoverCafes(
     .sort((left, right) => right.score - left.score || compareNames(left.cafe, right.cafe))
     .map(({ cafe }) => cafe);
 
-  return filters.sortBy === 'recommended' ? matches : sortDiscoverCafes(matches, filters.sortBy, origin);
+  return filters.sortBy === 'popularity' ? matches : sortDiscoverCafes(matches, filters.sortBy, origin);
 }
 
 export function getSearchSuggestions(
@@ -173,7 +195,16 @@ function compareNullable(left: number | null, right: number | null, direction: '
 }
 
 function compareNames(left: DiscoverCafe, right: DiscoverCafe): number {
-  return left.name.localeCompare(right.name);
+  return left.name.localeCompare(right.name) || left.id.localeCompare(right.id);
+}
+
+function comparePopularity(left: DiscoverCafe, right: DiscoverCafe): number {
+  return (
+    compareNullable(left.popularityScore, right.popularityScore, 'desc') ||
+    compareNullable(left.reviewCount, right.reviewCount, 'desc') ||
+    left.cafeName.localeCompare(right.cafeName) ||
+    left.id.localeCompare(right.id)
+  );
 }
 
 function searchScore(cafe: DiscoverCafe, query: string): number {

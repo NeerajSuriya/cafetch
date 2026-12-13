@@ -94,6 +94,23 @@ test('loads every catalogue page with listAllCafes', async () => {
   assert.ok(requestedUrls.every((url) => url.includes('pageSize=100')));
 });
 
+test('allows catalogue refreshes to bypass the response cache', async () => {
+  withBaseUrl('https://refresh-catalogue.example');
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests += 1;
+    return new Response(JSON.stringify({
+      data: [],
+      pagination: { page: '1', pageSize: 100, total: '0', totalPages: '0' },
+    }), { status: 200 });
+  };
+
+  await api.listAllCafes({ city: 'Chennai' });
+  await api.listAllCafes({ city: 'Chennai' }, 0);
+
+  assert.equal(requests, 2);
+});
+
 test('validates base URLs and rejects unsafe configuration', () => {
   assert.equal(getApiBaseUrl('http://localhost:8080/'), 'http://localhost:8080');
   assert.equal(getApiBaseUrl('https://api.example.test///'), 'https://api.example.test');

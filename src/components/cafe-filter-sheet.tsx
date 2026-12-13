@@ -172,7 +172,7 @@ export function CafeFilterSheet({
 
             <FilterSection title="Sort by">
               {[
-                { value: 'recommended', label: 'Recommended' },
+                { value: 'popularity', label: 'Popularity' },
                 { value: 'nearest', label: 'Nearest first' },
                 { value: 'highest-rated', label: 'Highest rated' },
                 { value: 'budget-low', label: 'Budget low to high' },
