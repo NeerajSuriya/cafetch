@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { CafeCard } from '@/components/cafe-card';
 import { CafeFilterSheet } from '@/components/cafe-filter-sheet';
@@ -147,7 +147,14 @@ export default function ExploreScreen() {
         <ThemedText type="subtitle" style={styles.sectionTitle}>
           Popular Areas
         </ThemedText>
-        {availableAreas.length > 0 ? (
+        {isLoading ? (
+          <Surface style={styles.areaLoading}>
+            <ActivityIndicator color={theme.accent} />
+            <ThemedText type="small" themeColor="textSecondary">
+              Loading popular areas…
+            </ThemedText>
+          </Surface>
+        ) : availableAreas.length > 0 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalList}>
             {availableAreas.map((area, index) => (
               <Pressable
@@ -270,6 +277,7 @@ const styles = StyleSheet.create({
   horizontalList: { gap: 12, paddingRight: 24 },
   pressed: { opacity: 0.78 },
   dataEmpty: { gap: 6, padding: 20 },
+  areaLoading: { alignItems: 'center', gap: 8, padding: 20 },
   areaCard: { width: 164, minHeight: 122, padding: 16, justifyContent: 'space-between' },
   cardTopline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   cardEyebrow: { fontSize: 10, lineHeight: 14, letterSpacing: 1 },

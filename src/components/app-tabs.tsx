@@ -45,36 +45,32 @@ export default function AppTabs() {
               (tab.icon === 'discover' && (pathname === '/' || pathname === '/search'));
             const color = isActive ? theme.tabActiveIcon : theme.tabInactive;
 
-            const tabButton = (
-              <Pressable
-                key={tab.href}
-                accessibilityLabel={tab.label}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: isActive }}
-                onPress={
-                  isActive && tab.icon === 'discover'
-                    ? () =>
-                        router.replace({
-                          pathname: '/explore',
-                          params: { scrollTop: String(Date.now()) },
-                        })
-                    : undefined
-                }
-                style={({ pressed }) => [
-                  styles.tabButton,
-                  isActive && { backgroundColor: theme.tabActiveBackground },
-                  pressed && styles.pressed,
-                ]}>
-                <SymbolView name={icons[tab.icon]} size={20} tintColor={color} />
-                <ThemedText
-                  type="small"
-                  themeColor={isActive ? 'tabActiveLabel' : 'tabInactive'}>
-                  {tab.label}
-                </ThemedText>
-              </Pressable>
+            return (
+              <Link key={tab.href} href={tab.href} asChild>
+                <Pressable
+                  onPress={(event) => {
+                    if (isActive && tab.icon === 'discover') {
+                      event.preventDefault();
+                      router.setParams({ scrollTop: String(Date.now()) });
+                    }
+                  }}
+                  accessibilityLabel={tab.label}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: isActive }}
+                  style={({ pressed }) => [
+                    styles.tabButton,
+                    isActive && { backgroundColor: theme.tabActiveBackground },
+                    pressed && styles.pressed,
+                  ]}>
+                  <SymbolView name={icons[tab.icon]} size={20} tintColor={color} />
+                  <ThemedText
+                    type="small"
+                    themeColor={isActive ? 'tabActiveLabel' : 'tabInactive'}>
+                    {tab.label}
+                  </ThemedText>
+                </Pressable>
+              </Link>
             );
-
-            return isActive && tab.icon === 'discover' ? tabButton : <Link key={tab.href} href={tab.href} asChild>{tabButton}</Link>;
           })}
         </View>
       </Surface>
