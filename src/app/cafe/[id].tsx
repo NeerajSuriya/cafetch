@@ -17,6 +17,7 @@ import {
 
 import { ApiError, api, type CafeDetailResponse } from '@/api/client';
 import { CafeImage } from '@/components/cafe-image';
+import { getCafeBranchDisplayName } from '@/features/discover/cafe-view-model';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { ScreenContainer } from '@/components/ui/screen-container';
@@ -118,8 +119,9 @@ export default function CafeDetailsScreen() {
   const photos = cafe.photos;
   const primaryPhoto = photos.find((photo) => photo.isPrimary) ?? photos[0];
   const safePhotoIndex = Math.min(currentPhotoIndex, Math.max(photos.length - 1, 0));
-  const location = [cafe.address, cafe.area, cafe.city].filter(Boolean).join(', ');
-  const branchLocation = [cafe.branchName, cafe.area, cafe.city].filter(Boolean).join(' · ');
+  const location = cafe.address;
+  const branchName = getCafeBranchDisplayName(cafe.cafe.name, cafe.branchName);
+  const branchLocation = [branchName, cafe.area, cafe.city].filter(Boolean).join(' · ');
   const directionsDestination =
     cafe.latitude !== null && cafe.longitude !== null ? `${cafe.latitude},${cafe.longitude}` : location;
   const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(directionsDestination)}`;

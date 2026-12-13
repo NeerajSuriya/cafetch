@@ -12,6 +12,8 @@ import {
   MappedPhoto,
 } from './mapper';
 import { getCandidateRejectionReasons } from './manifest';
+import { resolveChennaiNeighbourhood } from '../geography';
+import type { NeighbourhoodResolution } from '../geography';
 
 export type ImportPolicy = 'personal-development' | 'public-release';
 
@@ -70,6 +72,74 @@ export interface DryRunResult extends ImportResult {
 
 const CHENNAI_CITY_SLUG = 'chennai';
 const CAFE_KIND = 'cafe';
+const NEIGHBOURHOOD_MIGRATION = '005_neighbourhood_resolution.sql';
+const NEIGHBOURHOOD_COLUMNS = [
+  'source_locality',
+  'neighbourhood_candidate',
+  'canonical_neighbourhood',
+  'locality_confidence',
+  'locality_verification_status',
+  'locality_evidence',
+  'locality_resolver_version',
+  'locality_boundary_dataset_version',
+  'locality_verified_at',
+  'locality_verification_method',
+] as const;
+
+type LocalityShadowFields = {
+  candidate: string | null;
+  confidence: NeighbourhoodResolution['confidence'];
+  status: 'unverified' | 'proposed' | 'source_agreement' | 'ambiguous';
+  evidence: readonly string[];
+  resolverVersion: string | null;
+  boundaryDatasetVersion: string | null;
+  verificationMethod: string | null;
+};
+
+function getLocalityShadowFields(
+  city: string,
+  sourceLocality: string | null,
+  address: string,
+  latitude: number | null,
+  longitude: number | null
+): LocalityShadowFields {
+  const resolution = resolveChennaiNeighbourhood({
+    city,
+    sourceLocality,
+    address,
+    latitude,
+    longitude,
+  });
+
+  if (!resolution) {
+    return {
+      candidate: null,
+      confidence: null,
+      status: 'unverified',
+      evidence: ['unsupported_city'],
+      resolverVersion: null,
+      boundaryDatasetVersion: null,
+      verificationMethod: null,
+    };
+  }
+
+  return {
+    candidate: resolution.canonicalNeighbourhood,
+    confidence: resolution.confidence,
+    status:
+      resolution.category === 'source_agreement'
+        ? 'source_agreement'
+        : resolution.category === 'ambiguous'
+          ? 'ambiguous'
+          : resolution.canonicalNeighbourhood
+            ? 'proposed'
+            : 'unverified',
+    evidence: resolution.evidence,
+    resolverVersion: resolution.resolverVersion,
+    boundaryDatasetVersion: resolution.boundaryDatasetVersion,
+    verificationMethod: resolution.category === 'boundary_candidate' ? 'address_and_boundary_shadow' : 'address_shadow',
+  };
+}
 
 export class IndiaRestrosImporter {
   private readonly client: IndiaRestrosClientLike;
@@ -108,6 +178,45 @@ export class IndiaRestrosImporter {
     this.log = options.log ?? ((msg) => console.log(`[importer] ${msg}`));
   }
 
+  private async checkNeighbourhoodMigration(): Promise<string | null> {
+    if (this.dryRun) return null;
+    if (!this.pool) return 'Blocked live IndiaRestros import: a database pool is required.';
+
+    const client = await this.pool.connect();
+    try {
+      const columns = await client.query<{ count: string }>(
+        `SELECT count(*)::text AS count
+         FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND table_name = 'cafe_branches'
+           AND column_name = ANY($1::text[])`,
+        [NEIGHBOURHOOD_COLUMNS]
+      );
+      if (Number(columns.rows[0]?.count ?? 0) !== NEIGHBOURHOOD_COLUMNS.length) {
+        return `Blocked live IndiaRestros import: migration ${NEIGHBOURHOOD_MIGRATION} is not applied; no database writes were attempted.`;
+      }
+
+      const migrationTable = await client.query<{ table_name: string | null }>(
+        `SELECT to_regclass('public.schema_migrations')::text AS table_name`
+      );
+      if (!migrationTable.rows[0]?.table_name) {
+        return `Blocked live IndiaRestros import: migration ${NEIGHBOURHOOD_MIGRATION} is not recorded; no database writes were attempted.`;
+      }
+
+      const migration = await client.query<{ name: string }>(
+        'SELECT name FROM schema_migrations WHERE name = $1',
+        [NEIGHBOURHOOD_MIGRATION]
+      );
+      if (migration.rows.length === 0) {
+        return `Blocked live IndiaRestros import: migration ${NEIGHBOURHOOD_MIGRATION} is not recorded; no database writes were attempted.`;
+      }
+
+      return null;
+    } finally {
+      client.release();
+    }
+  }
+
   async importChennaiCafes(): Promise<ImportResult> {
     const result: ImportResult = {
       branchesProcessed: 0,
@@ -132,6 +241,20 @@ export class IndiaRestrosImporter {
 
     if (!this.dryRun && this.policy === 'personal-development') {
       this.log('Personal-development import: source URLs are retained and public-release rights are not asserted.');
+    }
+
+    if (!this.dryRun) {
+      let migrationError: string | null;
+      try {
+        migrationError = await this.checkNeighbourhoodMigration();
+      } catch (error) {
+        migrationError = `Blocked live IndiaRestros import: could not verify migration ${NEIGHBOURHOOD_MIGRATION}; no database writes were attempted (${error}).`;
+      }
+      if (migrationError) {
+        this.log(migrationError);
+        result.errors.push(migrationError);
+        return result;
+      }
     }
 
     let offset = this.startOffset;
@@ -242,6 +365,18 @@ export class IndiaRestrosImporter {
       mappedBranch.coordinate_source = coordinateVerification.source;
       mappedBranch.coordinates_verified_at = coordinateVerification.verifiedAt;
     }
+    const localityShadow = getLocalityShadowFields(
+      mappedBranch.city,
+      mappedBranch.area,
+      mappedBranch.address,
+      mappedBranch.latitude,
+      mappedBranch.longitude
+    );
+    if (localityShadow.candidate || localityShadow.status === 'ambiguous') {
+      this.log(
+        `LOCALITY SHADOW: ${mappedBranch.cafe_name} source=${mappedBranch.area ?? 'none'} candidate=${localityShadow.candidate ?? 'none'} status=${localityShadow.status}`
+      );
+    }
     const approvalNotes = this.policy === 'personal-development'
       ? 'Approved for private personal-use development only; public-release rights require a separate review.'
       : 'Approved for public release after documented licensing approval.';
@@ -333,8 +468,37 @@ export class IndiaRestrosImporter {
             publication_policy = $22,
             editorial_summary = $23,
             featured = $24,
+            source_locality = $25,
+            neighbourhood_candidate = CASE
+              WHEN locality_verification_status = 'manually_verified' THEN neighbourhood_candidate
+              ELSE $26
+            END,
+            locality_confidence = CASE
+              WHEN locality_verification_status = 'manually_verified' THEN locality_confidence
+              ELSE $27
+            END,
+            locality_verification_status = CASE
+              WHEN locality_verification_status = 'manually_verified' THEN locality_verification_status
+              ELSE $28
+            END,
+            locality_evidence = CASE
+              WHEN locality_verification_status = 'manually_verified' THEN locality_evidence
+              ELSE $29::jsonb
+            END,
+            locality_resolver_version = CASE
+              WHEN locality_verification_status = 'manually_verified' THEN locality_resolver_version
+              ELSE $30
+            END,
+            locality_boundary_dataset_version = CASE
+              WHEN locality_verification_status = 'manually_verified' THEN locality_boundary_dataset_version
+              ELSE $31
+            END,
+            locality_verification_method = CASE
+              WHEN locality_verification_status = 'manually_verified' THEN locality_verification_method
+              ELSE $32
+            END,
             updated_at = now()
-          WHERE id = $25`,
+          WHERE id = $33`,
           [
             cafeId,
             mappedBranch.branch_name,
@@ -360,6 +524,14 @@ export class IndiaRestrosImporter {
             mappedBranch.publication_policy,
             mappedBranch.editorial_summary,
             mappedBranch.featured,
+            mappedBranch.area,
+            localityShadow.candidate,
+            localityShadow.confidence,
+            localityShadow.status,
+            JSON.stringify(localityShadow.evidence),
+            localityShadow.resolverVersion,
+            localityShadow.boundaryDatasetVersion,
+            localityShadow.verificationMethod,
             branchId,
           ]
         );
@@ -374,8 +546,12 @@ export class IndiaRestrosImporter {
             rating_value, review_count, rating_source, rating_verified_at,
             price_level, cost_for_two_inr, parking_available, opening_hours,
             catalog_source_name, catalog_source_location_id, catalog_source_url,
-            status, publication_policy, editorial_summary, featured, created_at, updated_at
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,now(),now())`,
+            status, publication_policy, editorial_summary, featured,
+            source_locality, neighbourhood_candidate, canonical_neighbourhood,
+            locality_confidence, locality_verification_status, locality_evidence,
+            locality_resolver_version, locality_boundary_dataset_version,
+            locality_verified_at, locality_verification_method, created_at, updated_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,now(),now())`,
           [
             branchId,
             cafeId,
@@ -402,6 +578,16 @@ export class IndiaRestrosImporter {
             mappedBranch.publication_policy,
             mappedBranch.editorial_summary,
             mappedBranch.featured,
+            mappedBranch.area,
+            localityShadow.candidate,
+            null,
+            localityShadow.confidence,
+            localityShadow.status,
+            JSON.stringify(localityShadow.evidence),
+            localityShadow.resolverVersion,
+            localityShadow.boundaryDatasetVersion,
+            null,
+            localityShadow.verificationMethod,
           ]
         );
         result.branchesCreated++;

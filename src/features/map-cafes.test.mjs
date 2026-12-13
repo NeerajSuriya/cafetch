@@ -36,5 +36,6 @@ test('keeps only finite coordinates inside latitude and longitude bounds', () =>
 
 test('uses the café and branch names for markers', () => {
   assert.equal(mapCafeName(cafe(13.0827, 80.2707, 'Adyar')), 'Cafe Test · Adyar');
+  assert.equal(mapCafeName(cafe(13.0827, 80.2707, 'Cafe Test - Teynampet')), 'Cafe Test');
   assert.equal(mapCafeName(cafe(13.0827, 80.2707)), 'Cafe Test');
 });

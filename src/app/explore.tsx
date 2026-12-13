@@ -1,6 +1,6 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useMemo, useState, type ComponentProps } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { CafeCard } from '@/components/cafe-card';
@@ -30,6 +30,8 @@ const quickFilters = ['Rating', 'Budget', 'Parking'];
 
 export default function ExploreScreen() {
   const theme = useTheme();
+  const { scrollTop } = useLocalSearchParams<{ scrollTop?: string | string[] }>();
+  const listRef = useRef<FlatList<ReturnType<typeof toDiscoverCafe>>>(null);
   const { filters, setFilters } = useCafeFilters();
   const { cafes, isLoading, isRefreshing, hasError, isStale, refresh } = useCatalogue();
   const { location, state: locationState, requestLocation } = useCafeLocation();
@@ -42,6 +44,12 @@ export default function ExploreScreen() {
     [discoverCafes, filters, location]
   );
   const activeLabels = getActiveCafeFilterLabels(filters);
+
+  useEffect(() => {
+    if (scrollTop !== undefined) {
+      listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    }
+  }, [scrollTop]);
 
   useEffect(() => {
     if ((filters.maxDistanceKm !== null || filters.sortBy === 'nearest') && !location && !locationState) {
@@ -118,7 +126,7 @@ export default function ExploreScreen() {
           );
         })}
       </ScrollView>
-      {activeLabels.length > 0 || filters.sortBy !== 'recommended' ? (
+      {activeLabels.length > 0 || filters.sortBy !== 'popularity' ? (
         <View style={styles.activeLabels}>
           {[...activeLabels, `Sort: ${getSortLabel(filters.sortBy)}`].map((label) => (
             <View key={label} style={[styles.activeLabel, { backgroundColor: theme.backgroundSelected }]}>
@@ -196,6 +204,7 @@ export default function ExploreScreen() {
   return (
     <ScreenContainer>
       <FlatList
+        ref={listRef}
         data={filteredCafes}
         keyExtractor={(cafe) => cafe.id}
         renderItem={({ item }) => <CafeCard cafe={item} />}
