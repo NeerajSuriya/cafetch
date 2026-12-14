@@ -97,6 +97,8 @@ export function sortDiscoverCafes(
   sortBy: SortOption,
   origin: CafeLocation | null = null
 ): DiscoverCafe[] {
+  if (sortBy === 'recommended') return [...cafes];
+
   return [...cafes].sort((left, right) => {
     if (sortBy === 'nearest') return compareNullable(getDistance(left, origin), getDistance(right, origin), 'asc') || compareNames(left, right);
     if (sortBy === 'highest-rated') return compareNullable(left.rating, right.rating, 'desc') || compareNames(left, right);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { shuffleCafes } from './recommended-order.ts';
 import {
   countActiveDiscoverFilters,
   filterDiscoverCafes,
@@ -162,6 +163,14 @@ test('combines rating, parking, distance, and opening-hours filters', () => {
   assert.deepEqual(filterDiscoverCafes(cafes, activeFilters, { latitude: 13.0827, longitude: 80.2707 }, mondayMorning).map(({ id }) => id), ['near-open']);
 });
 
+test('shuffles a recommended order without changing its catalogue', () => {
+  const cafes = ['one', 'two', 'three'];
+  const shuffled = shuffleCafes(cafes, () => 0);
+
+  assert.deepEqual(shuffled, ['two', 'three', 'one']);
+  assert.deepEqual(cafes, ['one', 'two', 'three']);
+});
+
 test('sorts nearest, rated, and budget results while keeping unknown metadata last', () => {
   const cafes = [
     toDiscoverCafe({ ...branch, id: 'unknown', latitude: null, longitude: null, ratingValue: null, priceLevel: null }),
@@ -170,6 +179,7 @@ test('sorts nearest, rated, and budget results while keeping unknown metadata la
   ];
   const origin = { latitude: 13.0827, longitude: 80.2707 };
 
+  assert.deepEqual(sortDiscoverCafes(cafes, 'recommended').map(({ id }) => id), ['unknown', 'two', 'one']);
   assert.deepEqual(sortDiscoverCafes(cafes, 'nearest', origin).map(({ id }) => id), ['one', 'two', 'unknown']);
   assert.deepEqual(sortDiscoverCafes(cafes, 'highest-rated').map(({ id }) => id), ['one', 'two', 'unknown']);
   assert.deepEqual(sortDiscoverCafes(cafes, 'budget-low').map(({ id }) => id), ['one', 'two', 'unknown']);

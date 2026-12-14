@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { PropsWithChildren } from 'react';
 
 import { api, type CafeBranch } from '@/api/client';
+import { shuffleCafes } from '@/features/discover/recommended-order';
 
 const CATALOGUE_STORAGE_KEY = 'cafetch.catalogue.v1';
 
@@ -44,7 +45,7 @@ export function CatalogueProvider({ children }: PropsWithChildren) {
       }
 
       try {
-        const nextCafes = await api.listAllCafes({ city: 'Chennai' });
+        const nextCafes = shuffleCafes(await api.listAllCafes({ city: 'Chennai' }));
         const savedAt = Date.now();
 
         if (!mountedRef.current) return;
@@ -97,7 +98,7 @@ export function CatalogueProvider({ children }: PropsWithChildren) {
             Array.isArray(parsed.cafes)
           ) {
               hasCatalogueRef.current = true;
-            setCafes(parsed.cafes as CafeBranch[]);
+            setCafes(shuffleCafes(parsed.cafes as CafeBranch[]));
             setLastUpdated(parsed.savedAt);
             setIsStale(true);
             setIsLoading(false);

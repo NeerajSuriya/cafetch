@@ -74,22 +74,23 @@ test('retries transient failures for a cold-starting API', async () => {
   assert.equal(requests, 3);
 });
 
-test('loads every catalogue page with listAllCafes', async () => {
+test('loads every catalogue page and removes duplicate branch IDs', async () => {
   withBaseUrl('https://all-pages.example');
   const requestedUrls = [];
   globalThis.fetch = async (input) => {
     const url = String(input);
     requestedUrls.push(url);
     const page = new URL(url).searchParams.get('page');
+    const data = page === '1' ? [{ id: '1' }, { id: '2' }] : [{ id: '2' }, { id: '3' }];
     return new Response(JSON.stringify({
-      data: [{ id: page }],
+      data,
       pagination: { page, pageSize: 100, total: '150', totalPages: '2' },
     }), { status: 200 });
   };
 
   const cafes = await api.listAllCafes({ city: 'Chennai' });
 
-  assert.deepEqual(cafes.map(({ id }) => id), ['1', '2']);
+  assert.deepEqual(cafes.map(({ id }) => id), ['1', '2', '3']);
   assert.equal(requestedUrls.length, 2);
   assert.ok(requestedUrls.every((url) => url.includes('pageSize=100')));
 });
