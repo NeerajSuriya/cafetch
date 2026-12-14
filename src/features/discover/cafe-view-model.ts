@@ -66,6 +66,18 @@ export function getAvailableAreas(cafes: DiscoverCafe[]): string[] {
   return [...new Set(cafes.map((cafe) => cafe.area).filter((area): area is string => Boolean(area)))].sort();
 }
 
+export function getPopularAreas(cafes: DiscoverCafe[], limit = 6): string[] {
+  const reviewCounts = new Map<string, number>();
+  for (const cafe of cafes) {
+    if (cafe.area) reviewCounts.set(cafe.area, (reviewCounts.get(cafe.area) ?? 0) + (cafe.reviewCount ?? 0));
+  }
+
+  return [...reviewCounts.entries()]
+    .sort(([leftArea, leftReviews], [rightArea, rightReviews]) => rightReviews - leftReviews || leftArea.localeCompare(rightArea))
+    .slice(0, limit)
+    .map(([area]) => area);
+}
+
 export function getAvailableEditorialTags(cafes: DiscoverCafe[]): EditorialTag[] {
   const tags = new Map<string, EditorialTag>();
   for (const cafe of cafes) for (const tag of cafe.tags) tags.set(tag.slug, tag);

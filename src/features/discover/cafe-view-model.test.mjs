@@ -7,6 +7,7 @@ import {
   filterDiscoverCafes,
   getAvailableAreas,
   getAvailableEditorialTags,
+  getPopularAreas,
   searchDiscoverCafes,
   getSearchSuggestions,
   sortDiscoverCafes,
@@ -90,6 +91,23 @@ test('matches café name, branch name, area, address, and city locally', () => {
     assert.deepEqual(searchDiscoverCafes([cafe], filters, query).map((result) => result.id), [branch.id]);
   }
   assert.deepEqual(searchDiscoverCafes([cafe], filters, 'missing').map((result) => result.id), []);
+});
+
+test('ranks areas by total reviews while preserving locality labels', () => {
+  const cafes = [
+    toDiscoverCafe({ ...branch, id: 'one', area: 'T. Nagar', reviewCount: 20 }),
+    toDiscoverCafe({ ...branch, id: 'two', area: 'T. Nagar', reviewCount: 15 }),
+    toDiscoverCafe({ ...branch, id: 'three', area: 'Adyar', reviewCount: 25 }),
+    toDiscoverCafe({ ...branch, id: 'four', area: 'Besant Nagar', reviewCount: null }),
+  ];
+
+  assert.deepEqual(getPopularAreas(cafes), ['T. Nagar', 'Adyar', 'Besant Nagar']);
+  assert.deepEqual(getPopularAreas(cafes, 2), ['T. Nagar', 'Adyar']);
+
+  const sevenAreas = Array.from({ length: 7 }, (_, index) =>
+    toDiscoverCafe({ ...branch, id: `area-${index}`, area: `Area ${index}`, reviewCount: index + 1 })
+  );
+  assert.deepEqual(getPopularAreas(sevenAreas), ['Area 6', 'Area 5', 'Area 4', 'Area 3', 'Area 2', 'Area 1']);
 });
 
 test('derives areas and editorial tags without inventing catalogue data', () => {
