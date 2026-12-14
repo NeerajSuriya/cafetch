@@ -15,16 +15,16 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider value={{ ...routerTheme, colors: { ...routerTheme.colors, background: theme.background } }}>
-      <CatalogueProvider>
-        <CafeLocationProvider>
+      <CafeLocationProvider>
+        <CatalogueProvider>
           <FavoritesProvider>
             <CafeFiltersProvider>
               <Stack screenOptions={{ headerShown: false }} />
               <AppTabs />
             </CafeFiltersProvider>
           </FavoritesProvider>
-        </CafeLocationProvider>
-      </CatalogueProvider>
+        </CatalogueProvider>
+      </CafeLocationProvider>
     </ThemeProvider>
   );
 }

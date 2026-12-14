@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { shuffleCafes } from './recommended-order.ts';
+import { orderRecommendedCafes, shuffleCafes } from './recommended-order.ts';
 import {
   countActiveDiscoverFilters,
   filterDiscoverCafes,
@@ -187,6 +187,26 @@ test('shuffles a recommended order without changing its catalogue', () => {
 
   assert.deepEqual(shuffled, ['two', 'three', 'one']);
   assert.deepEqual(cafes, ['one', 'two', 'three']);
+});
+
+test('prioritizes and bands recommended cafés around the current location', () => {
+  const cafes = [
+    { id: 'near-a', latitude: 13.09, longitude: 80.27 },
+    { id: 'near-b', latitude: 13.1, longitude: 80.27 },
+    { id: 'six-km', latitude: 13.135, longitude: 80.27 },
+    { id: 'eleven-km', latitude: 13.18, longitude: 80.27 },
+    { id: 'unknown', latitude: null, longitude: null },
+  ];
+  const origin = { latitude: 13.0827, longitude: 80.2707 };
+
+  assert.deepEqual(
+    orderRecommendedCafes(cafes, origin, () => 0).map(({ id }) => id),
+    ['near-b', 'near-a', 'six-km', 'eleven-km', 'unknown']
+  );
+  assert.deepEqual(
+    orderRecommendedCafes(cafes, null, () => 0).map(({ id }) => id),
+    shuffleCafes(cafes, () => 0).map(({ id }) => id)
+  );
 });
 
 test('sorts nearest, rated, and budget results while keeping unknown metadata last', () => {
