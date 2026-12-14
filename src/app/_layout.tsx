@@ -1,4 +1,5 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useColorScheme } from 'react-native';
 
 import AppTabs from '@/components/app-tabs';
@@ -14,17 +15,19 @@ export default function RootLayout() {
   const routerTheme = colorScheme === 'dark' ? DarkTheme : DefaultTheme;
 
   return (
-    <ThemeProvider value={{ ...routerTheme, colors: { ...routerTheme.colors, background: theme.background } }}>
-      <CafeLocationProvider>
-        <CatalogueProvider>
-          <FavoritesProvider>
-            <CafeFiltersProvider>
-              <Stack screenOptions={{ headerShown: false }} />
-              <AppTabs />
-            </CafeFiltersProvider>
-          </FavoritesProvider>
-        </CatalogueProvider>
-      </CafeLocationProvider>
-    </ThemeProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ThemeProvider value={{ ...routerTheme, colors: { ...routerTheme.colors, background: theme.background } }}>
+        <CafeLocationProvider>
+          <CatalogueProvider>
+            <FavoritesProvider>
+              <CafeFiltersProvider>
+                <Stack screenOptions={{ headerShown: false }} />
+                <AppTabs />
+              </CafeFiltersProvider>
+            </FavoritesProvider>
+          </CatalogueProvider>
+        </CafeLocationProvider>
+      </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }

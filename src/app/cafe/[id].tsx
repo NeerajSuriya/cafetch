@@ -1,5 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useCallback, useEffect, useState, type ComponentProps } from 'react';
 import {
   Alert,
@@ -184,7 +186,7 @@ export default function CafeDetailsScreen() {
                 />
                 <View pointerEvents="none" style={styles.photoCounter}>
                   <ThemedText type="small" style={styles.photoCounterText}>
-                    {safePhotoIndex + 1} / {photos.length}
+                    {safePhotoIndex + 1}/{photos.length}
                   </ThemedText>
                 </View>
               </>
@@ -288,7 +290,7 @@ export default function CafeDetailsScreen() {
             onMomentumScrollEnd={(event) => updatePhotoIndex(event, windowWidth)}
             renderItem={({ item }) => (
               <View style={{ width: windowWidth }}>
-                <CafeImage uri={item.imageUrl} contentFit="contain" style={styles.fullscreenImage} />
+                <ZoomablePhoto uri={item.imageUrl} />
               </View>
             )}
           />
@@ -300,6 +302,38 @@ export default function CafeDetailsScreen() {
         </View>
       </Modal>
     </ScreenContainer>
+  );
+}
+
+type ZoomablePhotoProps = {
+  uri: string;
+};
+
+function ZoomablePhoto({ uri }: ZoomablePhotoProps) {
+  const scale = useSharedValue(1);
+  const savedScale = useSharedValue(1);
+  const pinch = Gesture.Pinch()
+    .onStart(() => {
+      savedScale.value = scale.value;
+    })
+    .onUpdate((event) => {
+      scale.value = Math.min(Math.max(savedScale.value * event.scale, 1), 4);
+    });
+  const doubleTap = Gesture.Tap()
+    .numberOfTaps(2)
+    .onEnd(() => {
+      scale.value = withTiming(scale.value > 1 ? 1 : 2.5);
+    });
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  return (
+    <GestureDetector gesture={Gesture.Simultaneous(pinch, doubleTap)}>
+      <Animated.View style={[styles.zoomViewport, animatedStyle]}>
+        <CafeImage uri={uri} contentFit="contain" style={styles.fullscreenImage} />
+      </Animated.View>
+    </GestureDetector>
   );
 }
 
@@ -476,6 +510,10 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#000000',
     justifyContent: 'center',
+  },
+  zoomViewport: {
+    width: '100%',
+    height: '100%',
   },
   fullscreenImage: {
     width: '100%',
