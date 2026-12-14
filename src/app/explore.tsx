@@ -55,12 +55,6 @@ export default function ExploreScreen() {
     }
   }, [scrollTop]);
 
-  useEffect(() => {
-    if ((filters.maxDistanceKm !== null || filters.sortBy === 'nearest') && !location && !locationState) {
-      void requestLocation();
-    }
-  }, [filters.maxDistanceKm, filters.sortBy, location, locationState, requestLocation]);
-
   const header = (
     <>
       <View style={styles.header}>
@@ -141,10 +135,30 @@ export default function ExploreScreen() {
           ))}
         </View>
       ) : null}
-      {filters.maxDistanceKm !== null && !location ? (
-        <ThemedText type="small" themeColor="textSecondary" style={styles.locationNotice}>
-          {locationState ? 'Location is unavailable, so distance results are hidden.' : 'Getting your location for distance results…'}
-        </ThemedText>
+      {location || locationState ? (
+        <View style={styles.locationRow}>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.locationMessage}>
+            {location
+              ? 'Distances use your current location.'
+              : locationState === 'loading'
+                ? 'Finding your location…'
+                : locationState === 'denied'
+                  ? 'Location permission denied. Distances are hidden.'
+                  : locationState === 'unavailable'
+                    ? 'Location services are unavailable.'
+                    : 'Location is unavailable right now.'}
+          </ThemedText>
+          <Pressable
+            accessibilityLabel="Refresh location"
+            accessibilityRole="button"
+            disabled={locationState === 'loading'}
+            onPress={() => void requestLocation()}
+            style={styles.locationRefresh}>
+            <ThemedText type="small" themeColor="accent">
+              {locationState === 'loading' ? 'Locating…' : 'Refresh location'}
+            </ThemedText>
+          </Pressable>
+        </View>
       ) : null}
 
       <View style={styles.section}>
@@ -230,7 +244,7 @@ export default function ExploreScreen() {
         ref={listRef}
         data={filteredCafes}
         keyExtractor={(cafe) => cafe.id}
-        renderItem={({ item }) => <CafeCard cafe={item} />}
+        renderItem={({ item }) => <CafeCard cafe={item} location={location} />}
         ListHeaderComponent={header}
         ListEmptyComponent={
           isLoading ? (
@@ -286,7 +300,9 @@ const styles = StyleSheet.create({
   filterChip: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 9 },
   activeLabels: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 9 },
   activeLabel: { borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5 },
-  locationNotice: { marginTop: 8 },
+  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
+  locationMessage: { flex: 1 },
+  locationRefresh: { paddingVertical: 4 },
   section: { marginTop: 30 },
   sectionHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 30 },
   areaHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },

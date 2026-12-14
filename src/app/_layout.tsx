@@ -5,8 +5,8 @@ import AppTabs from '@/components/app-tabs';
 import { Colors } from '@/constants/theme';
 import { CatalogueProvider } from '@/hooks/use-catalogue';
 import { CafeFiltersProvider } from '@/hooks/use-cafe-filters';
+import { CafeLocationProvider } from '@/hooks/use-cafe-location';
 import { FavoritesProvider } from '@/hooks/use-favorites';
-
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
@@ -16,12 +16,14 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={{ ...routerTheme, colors: { ...routerTheme.colors, background: theme.background } }}>
       <CatalogueProvider>
-        <FavoritesProvider>
-          <CafeFiltersProvider>
-            <Stack screenOptions={{ headerShown: false }} />
-            <AppTabs />
-          </CafeFiltersProvider>
-        </FavoritesProvider>
+        <CafeLocationProvider>
+          <FavoritesProvider>
+            <CafeFiltersProvider>
+              <Stack screenOptions={{ headerShown: false }} />
+              <AppTabs />
+            </CafeFiltersProvider>
+          </FavoritesProvider>
+        </CafeLocationProvider>
       </CatalogueProvider>
     </ThemeProvider>
   );
