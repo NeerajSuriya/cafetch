@@ -20,7 +20,7 @@ const filters = {
   aestheticTags: [],
   parkingOnly: false,
   openNow: false,
-  sortBy: 'popularity',
+  sortBy: 'recommended',
 };
 
 const branch = {
@@ -73,8 +73,6 @@ test('maps a backend branch without inventing nullable UI values', () => {
     openingHours: null,
     editorialSummary: null,
     featured: false,
-    popularityScore: null,
-    areaPopularityScore: null,
     primaryPhoto: null,
     tags: [],
   });
@@ -119,23 +117,6 @@ test('derives areas and editorial tags without inventing catalogue data', () => 
 
   assert.deepEqual(getAvailableAreas(cafes), ['Adyar', 'Besant Nagar']);
   assert.deepEqual(getAvailableEditorialTags(cafes).map(({ slug }) => slug), ['cozy', 'work-friendly']);
-});
-
-test('orders areas and popular cafés by backend popularity scores', () => {
-  const cafes = [
-    toDiscoverCafe({ ...branch, id: 'area-low', area: 'Adyar', areaPopularityScore: 0.2, popularityScore: 0.2 }),
-    toDiscoverCafe({ ...branch, id: 'area-high', area: 'Teynampet', areaPopularityScore: 0.9, popularityScore: 0.9 }),
-    toDiscoverCafe({ ...branch, id: 'cafe-high', area: 'Adyar', areaPopularityScore: 0.2, popularityScore: 0.8 }),
-  ];
-
-  assert.deepEqual(getAvailableAreas(cafes), ['Teynampet', 'Adyar']);
-  assert.deepEqual(sortDiscoverCafes(cafes, 'popularity').map(({ id }) => id), ['area-high', 'cafe-high', 'area-low']);
-
-  const tiedBranches = [
-    toDiscoverCafe({ ...branch, id: 'branch-b', branchName: 'Alpha', popularityScore: 0.5, reviewCount: 10 }),
-    toDiscoverCafe({ ...branch, id: 'branch-a', branchName: 'Zulu', popularityScore: 0.5, reviewCount: 10 }),
-  ];
-  assert.deepEqual(sortDiscoverCafes(tiedBranches, 'popularity').map(({ id }) => id), ['branch-a', 'branch-b']);
 });
 
 test('filters cafés by selected editorial tag', () => {

@@ -34,8 +34,6 @@ export type CafeBranch = {
   amenities: string[];
   editorialSummary: string | null;
   featured: boolean;
-  popularityScore: number | null;
-  areaPopularityScore: number | null;
   primaryPhoto: CafePhotoSummary | null;
   tags: EditorialTag[];
 };

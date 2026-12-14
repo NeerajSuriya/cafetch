@@ -3,7 +3,6 @@ import Fastify from 'fastify';
 
 import { registerAdminRoutes } from './admin';
 import { getDatabasePool } from './database';
-import { matchesCafeFilters, rankCatalogue, type CafeListFilters } from './ranking';
 
 type Database = Pick<Pool, 'query'>;
 
@@ -43,8 +42,6 @@ type CafeRow = QueryResultRow & {
   featured: boolean;
   primary_photo?: PhotoSummary | null;
   editorial_tags?: TagRow[] | null;
-  popularity_score?: number | null;
-  area_popularity_score?: number | null;
 };
 
 type PhotoRow = QueryResultRow & {
@@ -65,6 +62,11 @@ type TagRow = QueryResultRow & {
   id: string;
   slug: string;
   label: string;
+};
+
+type ListResultRow = QueryResultRow & {
+  total: string;
+  cafes: CafeRow[];
 };
 
 class RequestValidationError extends Error {}
@@ -236,8 +238,6 @@ function toCafeBranch(row: CafeRow) {
     featured: row.featured,
     primaryPhoto: row.primary_photo ?? null,
     tags: row.editorial_tags ?? [],
-    popularityScore: row.popularity_score ?? null,
-    areaPopularityScore: row.area_popularity_score ?? null,
   };
 }
 
@@ -250,26 +250,9 @@ function requestError(reply: { code: (statusCode: number) => { send: (payload: u
   });
 }
 
-export function buildApp(options: {
-  database?: Database;
-  logger?: boolean;
-  canonicalNeighbourhoodsEnabled?: boolean;
-} = {}) {
+export function buildApp(options: { database?: Database; logger?: boolean } = {}) {
   const app = Fastify({ logger: options.logger ?? true });
   const database = () => options.database ?? getDatabasePool();
-  const canonicalNeighbourhoodsEnabled =
-    options.canonicalNeighbourhoodsEnabled ??
-    process.env.CANONICAL_NEIGHBOURHOODS_ENABLED === 'true';
-  const selectedBranchFields = canonicalNeighbourhoodsEnabled
-    ? `
-    CASE
-      WHEN cafe_branches.locality_verification_status IN ('manually_verified', 'proposed')
-        AND cafe_branches.canonical_neighbourhood IS NOT NULL
-      THEN cafe_branches.canonical_neighbourhood
-      ELSE NULL
-    END AS area,`
-    : '    cafe_branches.area,';
-  const selectedBranch = branchSelect.replace('    cafe_branches.area,', selectedBranchFields);
 
   app.setErrorHandler((error, request, reply) => {
     app.log.error({ err: error, method: request.method, url: request.url }, 'Backend API request failed');
@@ -321,38 +304,69 @@ export function buildApp(options: {
       return requestError(reply, `pageSize must not exceed ${maxPageSize}.`);
     }
 
-    const cityConditions = ["cafe_branches.status = 'published'"];
-    const values: Array<string> = [];
+    const conditions = ["cafe_branches.status = 'published'"];
+    const values: Array<string | number | boolean> = [];
 
     if (city !== undefined) {
       values.push(city);
-      cityConditions.push(`cafe_branches.city = $${values.length}`);
+      conditions.push(`cafe_branches.city = $${values.length}`);
     }
 
+    if (area !== undefined) {
+      values.push(area);
+      conditions.push(`cafe_branches.area = $${values.length}`);
+    }
+
+    if (minRating !== undefined) {
+      values.push(minRating);
+      conditions.push(`cafe_branches.rating_value >= $${values.length}`);
+    }
+
+    if (priceLevel !== undefined) {
+      values.push(priceLevel);
+      conditions.push(`cafe_branches.price_level = $${values.length}`);
+    }
+
+    if (parking !== undefined) {
+      values.push(parking);
+      conditions.push(`cafe_branches.parking_available = $${values.length}`);
+    }
+
+    const where = conditions.join(' AND ');
     const offset = (page - 1) * pageSize;
 
     if (!Number.isSafeInteger(offset)) {
       return requestError(reply, 'page is too large for pageSize.');
     }
 
-    const result = await database().query<CafeRow>(
-      `${selectedBranch} WHERE ${cityConditions.join(' AND ')}`,
-      values
+    const result = await database().query<ListResultRow>(
+      `WITH filtered_cafes AS (
+         ${branchSelect} WHERE ${where}
+       ), paged_cafes AS (
+         SELECT *
+         FROM filtered_cafes
+         ORDER BY featured DESC, cafe_name ASC, id ASC
+         LIMIT $${values.length + 1} OFFSET $${values.length + 2}
+       )
+       SELECT
+         (SELECT count(*) FROM filtered_cafes) AS total,
+         COALESCE(
+           jsonb_agg(to_jsonb(paged_cafes) ORDER BY featured DESC, cafe_name ASC, id ASC),
+           '[]'::jsonb
+         ) AS cafes
+       FROM paged_cafes`,
+      [...values, pageSize, offset]
     );
-    const ranked = rankCatalogue(result.rows);
-    const filters: CafeListFilters = { area, minRating, priceLevel, parking };
-    const filtered = ranked.filter((row) => matchesCafeFilters(row, filters));
-
-    const total = filtered.length;
-    const pageRows = filtered.slice(offset, offset + pageSize);
+    const list = result.rows[0];
+    const total = BigInt(list?.total ?? '0');
 
     return {
-      data: pageRows.map(toCafeBranch),
+      data: (list?.cafes ?? []).map(toCafeBranch),
       pagination: {
         page,
         pageSize,
         total: total.toString(),
-        totalPages: Math.ceil(total / pageSize).toString(),
+        totalPages: ((total + BigInt(pageSize) - 1n) / BigInt(pageSize)).toString(),
       },
     };
   });
@@ -365,7 +379,7 @@ export function buildApp(options: {
     }
 
     const branchResult = await database().query<CafeRow>(
-      `${selectedBranch} WHERE cafe_branches.id = $1 AND cafe_branches.status = 'published'`,
+      `${branchSelect} WHERE cafe_branches.id = $1 AND cafe_branches.status = 'published'`,
       [request.params.id]
     );
     const branch = branchResult.rows[0];

@@ -32,6 +32,14 @@ test('photo-first candidate scoring rewards photos and catalogue signals', () =>
   assert.ok(result.reasons.includes('coffee'));
 });
 
+test('photo-first manifest rejects conflicting coordinate representations', () => {
+  const conflicting = { ...fixtureRestaurantDetail, lat: fixtureRestaurantDetail.lat + 0.001 };
+  const result = createPhotoFirstManifestEntry(conflicting);
+
+  assert.equal('branch' in result, false);
+  assert.deepEqual(result.reasons, ['IndiaRestros latitude/longitude and GeoJSON coordinates conflict']);
+});
+
 test('photo-first manifest rejects branches without photos', () => {
   const result = createPhotoFirstManifestEntry(fixtureMinimalData);
 

@@ -147,9 +147,27 @@ export function extractBranchName(name: string, locality?: string): string | nul
   return name.trim() || null;
 }
 
+export function hasConsistentCoordinateRepresentations(
+  detail: IndiaRestrosRestaurantDetail
+): boolean {
+  const coordinates = detail.geo?.coordinates;
+  if (!Array.isArray(coordinates) || coordinates.length !== 2) return false;
+
+  const [longitude, latitude] = coordinates;
+  return (
+    [detail.lat, detail.lon, latitude, longitude].every(Number.isFinite) &&
+    detail.lat === latitude &&
+    detail.lon === longitude
+  );
+}
+
 export function mapRestaurantToBranch(
   detail: IndiaRestrosRestaurantDetail
 ): MappedCafeBranch {
+  if (!hasConsistentCoordinateRepresentations(detail)) {
+    throw new Error(`IndiaRestros coordinate representations conflict for ${detail.id}`);
+  }
+
   const bestRating = pickBestRating(detail.ratings?.external);
   const priceLevel = KIND_TO_PRICE_LEVEL[detail.price_band] ?? null;
   const hours = parseHours(detail.hours?.raw);

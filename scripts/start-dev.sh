@@ -174,6 +174,15 @@ case "$target" in
   lan)
     expo_host_mode="lan"
     use_lan_api=true
+    filtered_args=()
+    for arg in "$@"; do
+      if [[ "$arg" == "--dev-client" ]]; then
+        launch_args=(--dev-client)
+      else
+        filtered_args+=("$arg")
+      fi
+    done
+    set -- "${filtered_args[@]}"
     ;;
   tunnel)
     use_lan_api=true

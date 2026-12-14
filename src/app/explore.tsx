@@ -126,7 +126,7 @@ export default function ExploreScreen() {
           );
         })}
       </ScrollView>
-      {activeLabels.length > 0 || filters.sortBy !== 'popularity' ? (
+      {activeLabels.length > 0 || filters.sortBy !== 'recommended' ? (
         <View style={styles.activeLabels}>
           {[...activeLabels, `Sort: ${getSortLabel(filters.sortBy)}`].map((label) => (
             <View key={label} style={[styles.activeLabel, { backgroundColor: theme.backgroundSelected }]}>
@@ -151,7 +151,7 @@ export default function ExploreScreen() {
           <Surface style={styles.areaLoading}>
             <ActivityIndicator color={theme.accent} />
             <ThemedText type="small" themeColor="textSecondary">
-              Loading popular areas…
+              Loading areas…
             </ThemedText>
           </Surface>
         ) : availableAreas.length > 0 ? (

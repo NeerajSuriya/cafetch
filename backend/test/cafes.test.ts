@@ -45,8 +45,8 @@ function mockDatabase(handler: (text: string, values?: readonly unknown[]) => un
   return { calls, database };
 }
 
-test('lists ranked published branches with a consistent pagination envelope', async () => {
-  const { calls, database } = mockDatabase(() => [branch]);
+test('lists published branches with a consistent pagination envelope', async () => {
+  const { calls, database } = mockDatabase(() => [{ total: '1', cafes: [branch] }]);
   const app = buildApp({ database, logger: false });
 
   try {
@@ -73,62 +73,33 @@ test('lists ranked published branches with a consistent pagination envelope', as
           amenities: ['wifi'],
           editorialSummary: branch.editorial_summary,
           featured: true,
-          popularityScore: 0.96,
-          areaPopularityScore: 0.99,
           primaryPhoto: { imageUrl: 'https://images.example/primary.jpg', thumbnailUrl: null },
           tags: [{ id: '55555555-5555-4555-8555-555555555555', slug: 'cozy', label: 'Cozy' }],
         },
       ],
       pagination: { page: 1, pageSize: 20, total: '1', totalPages: '1' },
     });
-    assert.deepEqual(calls[0]?.values, []);
+    assert.deepEqual(calls[0]?.values, [20, 0]);
     assert.match(calls[0]?.text ?? '', /cafe_branches\.status = 'published'/);
-    assert.doesNotMatch(calls[0]?.text ?? '', /canonical_neighbourhood/);
   } finally {
     await app.close();
   }
 });
 
-test('canonical neighbourhood display and filtering are opt-in and reversible', async () => {
-  const { calls, database } = mockDatabase((text) =>
-    text.includes('canonical_neighbourhood') ? [{ ...branch, area: 'T. Nagar' }] : [branch]
-  );
-  const app = buildApp({ database, logger: false, canonicalNeighbourhoodsEnabled: true });
-
-  try {
-    const response = await app.inject({ method: 'GET', url: '/v1/cafes?area=T.%20Nagar' });
-
-    assert.equal(response.statusCode, 200);
-    assert.equal(response.json().data[0]?.area, 'T. Nagar');
-    assert.match(calls[0]?.text ?? '', /locality_verification_status IN \('manually_verified', 'proposed'\)/);
-    assert.match(calls[0]?.text ?? '', /canonical_neighbourhood/);
-    assert.match(calls[0]?.text ?? '', /ELSE NULL/);
-  } finally {
-    await app.close();
-  }
-});
-
-test('paginates after ranking and filtering the full catalogue', async () => {
-  const rows = Array.from({ length: 21 }, (_, index) => ({
-    ...branch,
-    id: `11111111-1111-4111-8111-${String(index + 1).padStart(12, '0')}`,
-    cafe_name: `Café ${String(index + 1).padStart(2, '0')}`,
-    review_count: index + 1,
-  }));
-  const { database } = mockDatabase(() => rows);
+test('serializes large PostgreSQL count values without narrowing them to integers', async () => {
+  const { database } = mockDatabase(() => [{ total: '2147483648', cafes: [] }]);
   const app = buildApp({ database, logger: false });
 
   try {
-    const response = await app.inject({ method: 'GET', url: '/v1/cafes?page=2&pageSize=20' });
+    const response = await app.inject({ method: 'GET', url: '/v1/cafes?pageSize=20' });
 
     assert.equal(response.statusCode, 200);
     assert.deepEqual(response.json().pagination, {
-      page: 2,
+      page: 1,
       pageSize: 20,
-      total: '21',
-      totalPages: '2',
+      total: '2147483648',
+      totalPages: '107374183',
     });
-    assert.equal(response.json().data.length, 1);
   } finally {
     await app.close();
   }
@@ -146,7 +117,7 @@ test('parameterizes list filters and rejects unsafe pagination inputs', async ()
     });
 
     assert.equal(response.statusCode, 200);
-    assert.deepEqual(calls[0]?.values, [city]);
+    assert.deepEqual(calls[0]?.values, [city, 'Mylapore', 4.5, 2, true, 10, 10]);
     assert.doesNotMatch(calls[0]?.text ?? '', /Chennai' OR 1=1/);
 
     const oversized = await app.inject({ method: 'GET', url: '/v1/cafes?pageSize=101' });
