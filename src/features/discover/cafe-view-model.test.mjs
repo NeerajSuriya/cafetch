@@ -69,6 +69,7 @@ test('maps a backend branch without inventing nullable UI values', () => {
     editorialSummary: null,
     featured: false,
     primaryPhoto: null,
+    photos: [],
     tags: [],
   });
 });

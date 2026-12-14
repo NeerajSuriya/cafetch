@@ -20,6 +20,7 @@ export type DiscoverCafe = {
   editorialSummary: string | null;
   featured: boolean;
   primaryPhoto: CafeBranch['primaryPhoto'];
+  photos: CafeBranch['photos'];
   tags: EditorialTag[];
 };
 
@@ -58,6 +59,7 @@ export function toDiscoverCafe(branch: CafeBranch): DiscoverCafe {
     editorialSummary: branch.editorialSummary,
     featured: branch.featured,
     primaryPhoto: branch.primaryPhoto ?? null,
+    photos: branch.photos ?? [],
     tags: branch.tags ?? [],
   };
 }

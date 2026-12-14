@@ -41,6 +41,7 @@ type CafeRow = QueryResultRow & {
   editorial_summary: string | null;
   featured: boolean;
   primary_photo?: PhotoSummary | null;
+  photos?: PhotoSummary[] | null;
   editorial_tags?: TagRow[] | null;
 };
 
@@ -105,6 +106,21 @@ const branchSelect = `
       ORDER BY cafe_photos.is_primary DESC, cafe_photos.position ASC, cafe_photos.id ASC
       LIMIT 1
     ) AS primary_photo,
+    (
+      SELECT COALESCE(
+        jsonb_agg(
+          jsonb_build_object(
+            'imageUrl', cafe_photos.image_url,
+            'thumbnailUrl', cafe_photos.thumbnail_url
+          ) ORDER BY cafe_photos.is_primary DESC, cafe_photos.position ASC, cafe_photos.id ASC
+        ),
+        '[]'::jsonb
+      )
+      FROM cafe_photos
+      WHERE cafe_photos.cafe_branch_id = cafe_branches.id
+        AND cafe_photos.approval_status = 'approved'
+        AND cafe_photos.is_usable = TRUE
+    ) AS photos,
     (
       SELECT COALESCE(
         jsonb_agg(
@@ -237,6 +253,7 @@ function toCafeBranch(row: CafeRow) {
     editorialSummary: row.editorial_summary,
     featured: row.featured,
     primaryPhoto: row.primary_photo ?? null,
+    photos: Array.isArray(row.photos) ? row.photos : [],
     tags: row.editorial_tags ?? [],
   };
 }

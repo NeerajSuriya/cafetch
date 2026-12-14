@@ -1,7 +1,14 @@
 import { Link } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { memo, type ComponentProps } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { memo, useState, type ComponentProps } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 
 import { shouldShowFavoriteControl } from '@/components/cafe-card-favorite';
 import { CafeImage } from '@/components/cafe-image';
@@ -36,9 +43,16 @@ export const CafeCard = memo(function CafeCard({ cafe, location, showFavorite }:
     : cafe.distanceKm;
   const tags = isDiscoverCafe ? cafe.tags.map((tag) => tag.label) : cafe.tags;
   const isFeatured = isDiscoverCafe && cafe.featured;
-  const imageUri = isDiscoverCafe
-    ? cafe.primaryPhoto?.thumbnailUrl ?? cafe.primaryPhoto?.imageUrl
-    : null;
+  const photoPages = isDiscoverCafe
+    ? cafe.photos.length > 0
+      ? cafe.photos
+      : cafe.primaryPhoto
+        ? [cafe.primaryPhoto]
+        : [null]
+    : [null];
+  const photoCount = isDiscoverCafe ? (cafe.photos.length || (cafe.primaryPhoto ? 1 : 0)) : 0;
+  const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
+  const safePhotoIndex = Math.max(0, Math.min(currentPhotoIndex, photoPages.length - 1));
   const metadata = [
     priceLevel === null ? null : '₹'.repeat(priceLevel),
     distanceKm === null ? null : `${distanceKm.toFixed(1)} km`,
@@ -53,11 +67,53 @@ export const CafeCard = memo(function CafeCard({ cafe, location, showFavorite }:
         style={({ pressed }) => pressed && styles.pressed}>
         <Surface style={styles.card}>
           <View style={[styles.artwork, { backgroundColor: theme.backgroundSelected }]}>
-            <CafeImage uri={imageUri} contentFit="cover" style={styles.artworkImage} />
+            <ScrollView
+              accessibilityLabel={
+                photoCount > 1
+                  ? `${cafe.name} photos, ${safePhotoIndex + 1} of ${photoCount}`
+                  : `${cafe.name} photo`
+              }
+              decelerationRate="fast"
+              horizontal
+              nestedScrollEnabled
+              onMomentumScrollEnd={(event: NativeSyntheticEvent<NativeScrollEvent>) => {
+                const width = event.nativeEvent.layoutMeasurement.width;
+                const nextIndex = width > 0 ? Math.round(event.nativeEvent.contentOffset.x / width) : 0;
+                setCurrentPhotoIndex(Math.max(0, Math.min(nextIndex, photoPages.length - 1)));
+              }}
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              style={styles.photoScroller}>
+              {photoPages.map((photo, index) => (
+                <View key={`${photo?.imageUrl ?? 'placeholder'}-${index}`} style={styles.photoPage}>
+                  <CafeImage
+                    uri={photo?.thumbnailUrl ?? photo?.imageUrl}
+                    contentFit="cover"
+                    style={styles.artworkImage}
+                  />
+                </View>
+              ))}
+            </ScrollView>
             {isFeatured ? (
               <ThemedText type="small" themeColor="textSecondary" style={styles.featuredLabel}>
                 A CAFETCH PICK
               </ThemedText>
+            ) : null}
+            {photoCount > 1 ? (
+              <View pointerEvents="none" style={styles.pagination}>
+                {photoPages.map((_, index) => (
+                  <View
+                    key={index}
+                    style={[
+                      styles.dot,
+                      {
+                        backgroundColor: index === safePhotoIndex ? theme.accent : theme.surface,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  />
+                ))}
+              </View>
             ) : null}
             {canFavorite ? <FavoriteButton cafe={cafe} style={styles.favoriteButton} /> : null}
           </View>
@@ -121,12 +177,36 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
-  artworkImage: {
+  photoScroller: {
     bottom: 0,
     left: 0,
     position: 'absolute',
     right: 0,
     top: 0,
+  },
+  photoPage: {
+    width: '100%',
+    height: '100%',
+  },
+  artworkImage: {
+    width: '100%',
+    height: '100%',
+  },
+  pagination: {
+    position: 'absolute',
+    bottom: 12,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 5,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    borderWidth: 1,
   },
   featuredLabel: {
     position: 'absolute',

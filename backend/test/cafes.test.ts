@@ -30,6 +30,10 @@ const branch = {
   editorial_summary: 'A calm café.',
   featured: true,
   primary_photo: { imageUrl: 'https://images.example/primary.jpg', thumbnailUrl: null },
+  photos: [
+    { imageUrl: 'https://images.example/primary.jpg', thumbnailUrl: null },
+    { imageUrl: 'https://images.example/second.jpg', thumbnailUrl: 'https://images.example/second-thumb.jpg' },
+  ],
   editorial_tags: [{ id: '55555555-5555-4555-8555-555555555555', slug: 'cozy', label: 'Cozy' }],
 };
 
@@ -74,6 +78,10 @@ test('lists published branches with a consistent pagination envelope', async () 
           editorialSummary: branch.editorial_summary,
           featured: true,
           primaryPhoto: { imageUrl: 'https://images.example/primary.jpg', thumbnailUrl: null },
+          photos: [
+            { imageUrl: 'https://images.example/primary.jpg', thumbnailUrl: null },
+            { imageUrl: 'https://images.example/second.jpg', thumbnailUrl: 'https://images.example/second-thumb.jpg' },
+          ],
           tags: [{ id: '55555555-5555-4555-8555-555555555555', slug: 'cozy', label: 'Cozy' }],
         },
       ],
