@@ -12,6 +12,7 @@ import {
 
 import { shouldShowFavoriteControl } from '@/components/cafe-card-favorite';
 import { CafeImage } from '@/components/cafe-image';
+import { CafePreviewSheet } from '@/components/cafe-preview-sheet';
 import { FavoriteButton } from '@/components/favorite-button';
 import { ThemedText } from '@/components/themed-text';
 import { Surface } from '@/components/ui/surface';
@@ -52,6 +53,7 @@ export const CafeCard = memo(function CafeCard({ cafe, location, showFavorite }:
     : [null];
   const photoCount = isDiscoverCafe ? (cafe.photos.length || (cafe.primaryPhoto ? 1 : 0)) : 0;
   const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
+  const [previewVisible, setPreviewVisible] = useState(false);
   const safePhotoIndex = Math.max(0, Math.min(currentPhotoIndex, photoPages.length - 1));
   const metadata = [
     priceLevel === null ? null : '₹'.repeat(priceLevel),
@@ -59,12 +61,12 @@ export const CafeCard = memo(function CafeCard({ cafe, location, showFavorite }:
     reviewCount === null ? null : `${reviewCount} reviews`,
   ].filter((value): value is string => value !== null);
 
-  return (
-    <Link href={{ pathname: '/cafe/[id]', params: { id: cafe.id } }} asChild>
-      <Pressable
-        accessibilityLabel={`View details for ${cafe.name}`}
-        accessibilityRole="button"
-        style={({ pressed }) => pressed && styles.pressed}>
+  const card = (
+    <Pressable
+      accessibilityLabel={`${isDiscoverCafe ? 'Preview' : 'View details for'} ${cafe.name}`}
+      accessibilityRole="button"
+      onPress={isDiscoverCafe ? () => setPreviewVisible(true) : undefined}
+      style={({ pressed }) => pressed && styles.pressed}>
         <Surface style={styles.card}>
           <View style={[styles.artwork, { backgroundColor: theme.backgroundSelected }]}>
             <ScrollView
@@ -76,6 +78,7 @@ export const CafeCard = memo(function CafeCard({ cafe, location, showFavorite }:
               decelerationRate="fast"
               horizontal
               nestedScrollEnabled
+              onTouchStart={(event) => event.stopPropagation()}
               onMomentumScrollEnd={(event: NativeSyntheticEvent<NativeScrollEvent>) => {
                 const width = event.nativeEvent.layoutMeasurement.width;
                 const nextIndex = width > 0 ? Math.round(event.nativeEvent.contentOffset.x / width) : 0;
@@ -157,8 +160,21 @@ export const CafeCard = memo(function CafeCard({ cafe, location, showFavorite }:
             ) : null}
           </View>
         </Surface>
-      </Pressable>
-    </Link>
+    </Pressable>
+  );
+
+  return (
+    <>
+      {isDiscoverCafe ? card : <Link href={{ pathname: '/cafe/[id]', params: { id: cafe.id } }} asChild>{card}</Link>}
+      {isDiscoverCafe && previewVisible ? (
+        <CafePreviewSheet
+          cafe={cafe}
+          location={location}
+          onClose={() => setPreviewVisible(false)}
+          visible
+        />
+      ) : null}
+    </>
   );
 });
 
