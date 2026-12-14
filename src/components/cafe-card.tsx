@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 
 import { shouldShowFavoriteControl } from '@/components/cafe-card-favorite';
-import { CafeImage } from '@/components/cafe-image';
+import { CafeImage, CafeImageSkeleton } from '@/components/cafe-image';
 import { CafePreviewSheet } from '@/components/cafe-preview-sheet';
 import { FavoriteButton } from '@/components/favorite-button';
 import { ThemedText } from '@/components/themed-text';
@@ -87,15 +87,25 @@ export const CafeCard = memo(function CafeCard({ cafe, location, showFavorite }:
               pagingEnabled
               showsHorizontalScrollIndicator={false}
               style={styles.photoScroller}>
-              {photoPages.map((photo, index) => (
-                <View key={`${photo?.imageUrl ?? 'placeholder'}-${index}`} style={styles.photoPage}>
-                  <CafeImage
-                    uri={photo?.thumbnailUrl ?? photo?.imageUrl}
-                    contentFit="cover"
-                    style={styles.artworkImage}
-                  />
-                </View>
-              ))}
+              {photoPages.map((photo, index) => {
+                const shouldLoadPhoto = Math.abs(index - safePhotoIndex) <= 1;
+
+                return (
+                  <View key={`${photo?.imageUrl ?? 'placeholder'}-${index}`} style={styles.photoPage}>
+                    {shouldLoadPhoto ? (
+                      <CafeImage
+                        uri={photo?.thumbnailUrl ?? photo?.imageUrl}
+                        contentFit="cover"
+                        loading={index === safePhotoIndex ? 'eager' : 'lazy'}
+                        priority={index === safePhotoIndex ? 'high' : 'low'}
+                        style={styles.artworkImage}
+                      />
+                    ) : (
+                      <CafeImageSkeleton style={styles.artworkImage} />
+                    )}
+                  </View>
+                );
+              })}
             </ScrollView>
             {isFeatured ? (
               <ThemedText type="small" themeColor="textSecondary" style={styles.featuredLabel}>

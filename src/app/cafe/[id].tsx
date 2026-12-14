@@ -170,15 +170,17 @@ export default function CafeDetailsScreen() {
                   showsHorizontalScrollIndicator={false}
                   getItemLayout={(_data, index) => ({ length: galleryWidth, offset: galleryWidth * index, index })}
                   onMomentumScrollEnd={(event) => updatePhotoIndex(event, galleryWidth)}
-                  renderItem={({ item }) => (
+                  renderItem={({ item, index }) => (
                     <Pressable
-                      accessibilityLabel={`Open photo ${photos.indexOf(item) + 1} of ${photos.length} fullscreen`}
+                      accessibilityLabel={`Open photo ${index + 1} of ${photos.length} fullscreen`}
                       accessibilityRole="button"
                       onPress={() => setFullscreenVisible(true)}
                       style={{ width: galleryWidth }}>
                       <CafeImage
                         uri={item.thumbnailUrl ?? item.imageUrl}
                         contentFit="cover"
+                        loading={index === safePhotoIndex ? 'eager' : 'lazy'}
+                        priority={index === safePhotoIndex ? 'high' : 'low'}
                         style={styles.heroImage}
                       />
                     </Pressable>
@@ -288,9 +290,9 @@ export default function CafeDetailsScreen() {
             showsHorizontalScrollIndicator={false}
             getItemLayout={(_data, index) => ({ length: windowWidth, offset: windowWidth * index, index })}
             onMomentumScrollEnd={(event) => updatePhotoIndex(event, windowWidth)}
-            renderItem={({ item }) => (
+            renderItem={({ item, index }) => (
               <View style={{ width: windowWidth }}>
-                <ZoomablePhoto uri={item.imageUrl} />
+                <ZoomablePhoto uri={item.imageUrl} isVisible={index === safePhotoIndex} />
               </View>
             )}
           />
@@ -307,9 +309,10 @@ export default function CafeDetailsScreen() {
 
 type ZoomablePhotoProps = {
   uri: string;
+  isVisible: boolean;
 };
 
-function ZoomablePhoto({ uri }: ZoomablePhotoProps) {
+function ZoomablePhoto({ isVisible, uri }: ZoomablePhotoProps) {
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
   const pinch = Gesture.Pinch()
@@ -331,7 +334,13 @@ function ZoomablePhoto({ uri }: ZoomablePhotoProps) {
   return (
     <GestureDetector gesture={Gesture.Simultaneous(pinch, doubleTap)}>
       <Animated.View style={[styles.zoomViewport, animatedStyle]}>
-        <CafeImage uri={uri} contentFit="contain" style={styles.fullscreenImage} />
+        <CafeImage
+          uri={uri}
+          contentFit="contain"
+          loading={isVisible ? 'eager' : 'lazy'}
+          priority={isVisible ? 'high' : 'low'}
+          style={styles.fullscreenImage}
+        />
       </Animated.View>
     </GestureDetector>
   );

@@ -101,13 +101,22 @@ export function CafePreviewSheet({ cafe, location, onClose, visible }: CafePrevi
             data={photoPages}
             horizontal
             pagingEnabled
+            initialNumToRender={1}
+            maxToRenderPerBatch={2}
+            windowSize={3}
             keyExtractor={(photo, index) => `${photo?.imageUrl ?? 'placeholder'}-${index}`}
             showsHorizontalScrollIndicator={false}
             getItemLayout={(_data, index) => ({ length: photoWidth, offset: photoWidth * index, index })}
             onMomentumScrollEnd={(event) => updatePhotoIndex(event, photoWidth, photoPages.length, setCurrentPhotoIndex)}
-            renderItem={({ item }) => (
+            renderItem={({ item, index }) => (
               <View style={{ width: photoWidth }}>
-                <CafeImage uri={item?.thumbnailUrl ?? item?.imageUrl} contentFit="cover" style={styles.photo} />
+                <CafeImage
+                  uri={item?.thumbnailUrl ?? item?.imageUrl}
+                  contentFit="cover"
+                  loading={index === safePhotoIndex ? 'eager' : 'lazy'}
+                  priority={index === safePhotoIndex ? 'high' : 'low'}
+                  style={styles.photo}
+                />
               </View>
             )}
           />
