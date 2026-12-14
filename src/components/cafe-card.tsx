@@ -11,6 +11,7 @@ import { Surface } from '@/components/ui/surface';
 import { useTheme } from '@/hooks/use-theme';
 import type { Cafe } from '@/data/mock-cafes';
 import type { DiscoverCafe } from '@/features/discover/cafe-view-model';
+import { distanceBetweenKm, type CafeLocation } from '@/utils/cafe-filters';
 
 const icons = {
   star: { ios: 'star.fill', android: 'star', web: 'star' },
@@ -19,15 +20,20 @@ const icons = {
 type CafeCardProps = {
   cafe: Cafe | DiscoverCafe;
   showFavorite?: boolean;
+  location?: CafeLocation | null;
 };
 
-export const CafeCard = memo(function CafeCard({ cafe, showFavorite }: CafeCardProps) {
+export const CafeCard = memo(function CafeCard({ cafe, location, showFavorite }: CafeCardProps) {
   const theme = useTheme();
   const isDiscoverCafe = 'city' in cafe;
   const canFavorite = shouldShowFavoriteControl(showFavorite);
   const area = isDiscoverCafe ? [cafe.area, cafe.city].filter(Boolean).join(' · ') : cafe.area;
   const { rating, reviewCount, priceLevel } = cafe;
-  const distanceKm = isDiscoverCafe ? null : cafe.distanceKm;
+  const distanceKm = isDiscoverCafe
+    ? location && cafe.latitude !== null && cafe.longitude !== null
+      ? distanceBetweenKm(location, { latitude: cafe.latitude, longitude: cafe.longitude })
+      : null
+    : cafe.distanceKm;
   const tags = isDiscoverCafe ? cafe.tags.map((tag) => tag.label) : cafe.tags;
   const isFeatured = isDiscoverCafe && cafe.featured;
   const imageUri = isDiscoverCafe
