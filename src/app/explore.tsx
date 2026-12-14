@@ -1,7 +1,7 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useMemo, useState, type ComponentProps } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { CafeCard } from '@/components/cafe-card';
 import { CafeFilterSheet } from '@/components/cafe-filter-sheet';
@@ -13,6 +13,7 @@ import {
   countActiveDiscoverFilters,
   filterDiscoverCafes,
   getAvailableAreas,
+  getPopularAreas,
   sortDiscoverCafes,
   toDiscoverCafe,
 } from '@/features/discover/cafe-view-model';
@@ -30,13 +31,18 @@ const quickFilters = ['Rating', 'Budget', 'Parking'];
 
 export default function ExploreScreen() {
   const theme = useTheme();
+  const { scrollTop } = useLocalSearchParams<{ scrollTop?: string | string[] }>();
+  const listRef = useRef<FlatList<ReturnType<typeof toDiscoverCafe>>>(null);
   const { filters, setFilters } = useCafeFilters();
   const { cafes, isLoading, isRefreshing, hasError, isStale, refresh } = useCatalogue();
   const { location, state: locationState, requestLocation } = useCafeLocation();
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
+  const [showAllAreas, setShowAllAreas] = useState(false);
   const activeFilterCount = countActiveDiscoverFilters(filters);
   const discoverCafes = useMemo(() => cafes.map(toDiscoverCafe), [cafes]);
-  const availableAreas = useMemo(() => getAvailableAreas(discoverCafes), [discoverCafes]);
+  const allAreas = useMemo(() => getAvailableAreas(discoverCafes), [discoverCafes]);
+  const popularAreas = useMemo(() => getPopularAreas(discoverCafes), [discoverCafes]);
+  const displayedAreas = showAllAreas ? allAreas : popularAreas;
   const filteredCafes = useMemo(
     () => sortDiscoverCafes(filterDiscoverCafes(discoverCafes, filters, location), filters.sortBy, location),
     [discoverCafes, filters, location]
@@ -44,10 +50,10 @@ export default function ExploreScreen() {
   const activeLabels = getActiveCafeFilterLabels(filters);
 
   useEffect(() => {
-    if ((filters.maxDistanceKm !== null || filters.sortBy === 'nearest') && !location && !locationState) {
-      void requestLocation();
+    if (scrollTop !== undefined) {
+      listRef.current?.scrollToOffset({ offset: 0, animated: true });
     }
-  }, [filters.maxDistanceKm, filters.sortBy, location, locationState, requestLocation]);
+  }, [scrollTop]);
 
   const header = (
     <>
@@ -129,19 +135,58 @@ export default function ExploreScreen() {
           ))}
         </View>
       ) : null}
-      {filters.maxDistanceKm !== null && !location ? (
-        <ThemedText type="small" themeColor="textSecondary" style={styles.locationNotice}>
-          {locationState ? 'Location is unavailable, so distance results are hidden.' : 'Getting your location for distance results…'}
-        </ThemedText>
+      {location || locationState ? (
+        <View style={styles.locationRow}>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.locationMessage}>
+            {location
+              ? 'Distances use your current location.'
+              : locationState === 'loading'
+                ? 'Finding your location…'
+                : locationState === 'denied'
+                  ? 'Location permission denied. Distances are hidden.'
+                  : locationState === 'unavailable'
+                    ? 'Location services are unavailable.'
+                    : 'Location is unavailable right now.'}
+          </ThemedText>
+          <Pressable
+            accessibilityLabel="Refresh location"
+            accessibilityRole="button"
+            disabled={locationState === 'loading'}
+            onPress={() => void requestLocation()}
+            style={styles.locationRefresh}>
+            <ThemedText type="small" themeColor="accent">
+              {locationState === 'loading' ? 'Locating…' : 'Refresh location'}
+            </ThemedText>
+          </Pressable>
+        </View>
       ) : null}
 
       <View style={styles.section}>
-        <ThemedText type="subtitle" style={styles.sectionTitle}>
-          Popular Areas
-        </ThemedText>
-        {availableAreas.length > 0 ? (
+        <View style={styles.areaHeader}>
+          <ThemedText type="subtitle" style={styles.sectionTitle}>
+            Popular Areas
+          </ThemedText>
+          {allAreas.length > popularAreas.length ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShowAllAreas((current) => !current)}
+              style={styles.viewAllButton}>
+              <ThemedText type="small" themeColor="accent">
+                {showAllAreas ? 'Show popular areas' : 'View all areas'}
+              </ThemedText>
+            </Pressable>
+          ) : null}
+        </View>
+        {isLoading ? (
+          <Surface style={styles.areaLoading}>
+            <ActivityIndicator color={theme.accent} />
+            <ThemedText type="small" themeColor="textSecondary">
+              Loading areas…
+            </ThemedText>
+          </Surface>
+        ) : displayedAreas.length > 0 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalList}>
-            {availableAreas.map((area, index) => (
+            {displayedAreas.map((area, index) => (
               <Pressable
                 key={area}
                 accessibilityLabel={`Search cafés in ${area}`}
@@ -196,9 +241,10 @@ export default function ExploreScreen() {
   return (
     <ScreenContainer>
       <FlatList
+        ref={listRef}
         data={filteredCafes}
         keyExtractor={(cafe) => cafe.id}
-        renderItem={({ item }) => <CafeCard cafe={item} />}
+        renderItem={({ item }) => <CafeCard cafe={item} location={location} />}
         ListHeaderComponent={header}
         ListEmptyComponent={
           isLoading ? (
@@ -254,13 +300,18 @@ const styles = StyleSheet.create({
   filterChip: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 9 },
   activeLabels: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 9 },
   activeLabel: { borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5 },
-  locationNotice: { marginTop: 8 },
+  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
+  locationMessage: { flex: 1 },
+  locationRefresh: { paddingVertical: 4 },
   section: { marginTop: 30 },
   sectionHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 30 },
+  areaHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  viewAllButton: { paddingVertical: 4, paddingLeft: 12 },
   sectionTitle: { fontSize: 23, lineHeight: 30, marginBottom: 14 },
   horizontalList: { gap: 12, paddingRight: 24 },
   pressed: { opacity: 0.78 },
   dataEmpty: { gap: 6, padding: 20 },
+  areaLoading: { alignItems: 'center', gap: 8, padding: 20 },
   areaCard: { width: 164, minHeight: 122, padding: 16, justifyContent: 'space-between' },
   cardTopline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   cardEyebrow: { fontSize: 10, lineHeight: 14, letterSpacing: 1 },

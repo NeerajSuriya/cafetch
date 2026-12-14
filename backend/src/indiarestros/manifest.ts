@@ -1,5 +1,11 @@
 import type { IndiaRestrosRestaurantDetail } from './types';
-import { mapPhotos, mapRestaurantToBranch, type MappedCafeBranch, type MappedPhoto } from './mapper';
+import {
+  hasConsistentCoordinateRepresentations,
+  mapPhotos,
+  mapRestaurantToBranch,
+  type MappedCafeBranch,
+  type MappedPhoto,
+} from './mapper';
 
 const INDIARESTROS_SOURCE = 'indiarestros';
 const CHENNAI = 'chennai';
@@ -141,14 +147,19 @@ export function isVerifiedBranchCandidate(detail: IndiaRestrosRestaurantDetail):
       Boolean(detail.name.trim()) &&
       typeof address.street === 'string' &&
       Boolean(address.street.trim()) &&
-      Number.isFinite(detail.lat) &&
-      Number.isFinite(detail.lon)
+      hasConsistentCoordinateRepresentations(detail)
   );
 }
 
 export function getCandidateRejectionReasons(detail: IndiaRestrosRestaurantDetail): string[] {
   const reasons: string[] = [];
-  if (!isVerifiedBranchCandidate(detail)) reasons.push('branch identity or Chennai address/coordinates could not be verified');
+  const coordinatesAreConsistent = hasConsistentCoordinateRepresentations(detail);
+  if (!coordinatesAreConsistent) {
+    reasons.push('IndiaRestros latitude/longitude and GeoJSON coordinates conflict');
+  }
+  if (!isVerifiedBranchCandidate(detail) && coordinatesAreConsistent) {
+    reasons.push('branch identity or Chennai address/coordinates could not be verified');
+  }
   const photos = detail.photos ?? [];
   if (photos.length === 0) reasons.push('no photographs returned');
   if (photos.length > 0 && !photos.some(hasUsableSourceMetadata)) {

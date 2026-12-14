@@ -23,12 +23,20 @@ export type DiscoverCafe = {
   tags: EditorialTag[];
 };
 
-export function getCafeDisplayName(cafeName: string, branchName: string | null): string {
+export function getCafeBranchDisplayName(cafeName: string, branchName: string | null): string | null {
   const brand = cafeName.trim();
   const branch = branchName?.trim();
 
-  if (!branch || brand.toLowerCase() === branch.toLowerCase()) return brand;
-  return `${brand} — ${branch}`;
+  if (!branch || brand.toLowerCase() === branch.toLowerCase()) return null;
+  if (branch.toLowerCase().startsWith(`${brand} - `.toLowerCase())) return null;
+  return branch;
+}
+
+export function getCafeDisplayName(cafeName: string, branchName: string | null): string {
+  const brand = cafeName.trim();
+  const branch = getCafeBranchDisplayName(brand, branchName);
+
+  return branch ? `${brand} — ${branch}` : brand;
 }
 
 export function toDiscoverCafe(branch: CafeBranch): DiscoverCafe {
@@ -56,6 +64,18 @@ export function toDiscoverCafe(branch: CafeBranch): DiscoverCafe {
 
 export function getAvailableAreas(cafes: DiscoverCafe[]): string[] {
   return [...new Set(cafes.map((cafe) => cafe.area).filter((area): area is string => Boolean(area)))].sort();
+}
+
+export function getPopularAreas(cafes: DiscoverCafe[], limit = 6): string[] {
+  const reviewCounts = new Map<string, number>();
+  for (const cafe of cafes) {
+    if (cafe.area) reviewCounts.set(cafe.area, (reviewCounts.get(cafe.area) ?? 0) + (cafe.reviewCount ?? 0));
+  }
+
+  return [...reviewCounts.entries()]
+    .sort(([leftArea, leftReviews], [rightArea, rightReviews]) => rightReviews - leftReviews || leftArea.localeCompare(rightArea))
+    .slice(0, limit)
+    .map(([area]) => area);
 }
 
 export function getAvailableEditorialTags(cafes: DiscoverCafe[]): EditorialTag[] {
@@ -89,12 +109,14 @@ export function sortDiscoverCafes(
   sortBy: SortOption,
   origin: CafeLocation | null = null
 ): DiscoverCafe[] {
+  if (sortBy === 'recommended') return [...cafes];
+
   return [...cafes].sort((left, right) => {
     if (sortBy === 'nearest') return compareNullable(getDistance(left, origin), getDistance(right, origin), 'asc') || compareNames(left, right);
     if (sortBy === 'highest-rated') return compareNullable(left.rating, right.rating, 'desc') || compareNames(left, right);
     if (sortBy === 'budget-low') return compareNullable(left.priceLevel, right.priceLevel, 'asc') || compareNames(left, right);
     if (sortBy === 'budget-high') return compareNullable(left.priceLevel, right.priceLevel, 'desc') || compareNames(left, right);
-    return Number(right.featured) - Number(left.featured) || compareNames(left, right);
+    return compareNames(left, right);
   });
 }
 
@@ -173,7 +195,7 @@ function compareNullable(left: number | null, right: number | null, direction: '
 }
 
 function compareNames(left: DiscoverCafe, right: DiscoverCafe): number {
-  return left.name.localeCompare(right.name);
+  return left.name.localeCompare(right.name) || left.id.localeCompare(right.id);
 }
 
 function searchScore(cafe: DiscoverCafe, query: string): number {

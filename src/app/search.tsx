@@ -54,12 +54,6 @@ export default function SearchScreen() {
   const normalizedQuery = debouncedQuery.trim().toLowerCase();
 
   useEffect(() => {
-    if ((filters.maxDistanceKm !== null || filters.sortBy === 'nearest') && !location && !locationState) {
-      void requestLocation();
-    }
-  }, [filters.maxDistanceKm, filters.sortBy, location, locationState, requestLocation]);
-
-  useEffect(() => {
     if (selectedArea !== undefined) setQuery(selectedArea);
   }, [selectedArea]);
 
@@ -127,10 +121,30 @@ export default function SearchScreen() {
           ))}
         </View>
       ) : null}
-      {filters.maxDistanceKm !== null && !location ? (
-        <ThemedText type="small" themeColor="textSecondary" style={styles.locationNotice}>
-          {locationState ? 'Location is unavailable, so distance results are hidden.' : 'Getting your location for distance results…'}
-        </ThemedText>
+      {location || locationState ? (
+        <View style={styles.locationRow}>
+          <ThemedText type="small" themeColor="textSecondary" style={styles.locationMessage}>
+            {location
+              ? 'Distances use your current location.'
+              : locationState === 'loading'
+                ? 'Finding your location…'
+                : locationState === 'denied'
+                  ? 'Location permission denied. Distances are hidden.'
+                  : locationState === 'unavailable'
+                    ? 'Location services are unavailable.'
+                    : 'Location is unavailable right now.'}
+          </ThemedText>
+          <Pressable
+            accessibilityLabel="Refresh location"
+            accessibilityRole="button"
+            disabled={locationState === 'loading'}
+            onPress={() => void requestLocation()}
+            style={styles.locationRefresh}>
+            <ThemedText type="small" themeColor="accent">
+              {locationState === 'loading' ? 'Locating…' : 'Refresh location'}
+            </ThemedText>
+          </Pressable>
+        </View>
       ) : null}
 
       <View style={styles.resultsHeader}>
@@ -155,7 +169,7 @@ export default function SearchScreen() {
       <FlatList
         data={results}
         keyExtractor={(cafe) => cafe.id}
-        renderItem={({ item }) => <CafeCard cafe={item} />}
+        renderItem={({ item }) => <CafeCard cafe={item} location={location} />}
         ListHeaderComponent={header}
         ListEmptyComponent={
           isLoading ? (
@@ -216,7 +230,9 @@ const styles = StyleSheet.create({
   filterButton: { borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8 },
   activeLabels: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 9 },
   activeLabel: { borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5 },
-  locationNotice: { marginTop: 8 },
+  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
+  locationMessage: { flex: 1 },
+  locationRefresh: { paddingVertical: 4 },
   resultsHeader: { marginTop: 28, marginBottom: 14, gap: 3 },
   resultsTitle: { fontSize: 23, lineHeight: 30 },
   cardSeparator: { height: 14 },

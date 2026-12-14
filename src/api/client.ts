@@ -312,18 +312,18 @@ async function get<T>(path: string, query?: QueryParameters, cacheTtlMs = 0): Pr
 }
 
 async function listAllCafes(parameters: Omit<ListCafesParameters, 'page' | 'pageSize'> = {}): Promise<CafeBranch[]> {
-  const cafes: CafeBranch[] = [];
+  const cafesById = new Map<string, CafeBranch>();
   let page = 1;
   let totalPages = 1;
 
   do {
     const response = await api.listCafes({ ...parameters, page, pageSize: 100 });
-    cafes.push(...response.data);
+    for (const cafe of response.data) cafesById.set(cafe.id, cafe);
     totalPages = Math.max(1, Number(response.pagination.totalPages) || 1);
     page += 1;
   } while (page <= totalPages);
 
-  return cafes;
+  return [...cafesById.values()];
 }
 
 export const api = {

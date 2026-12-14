@@ -3,6 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { PropsWithChildren } from 'react';
 
 import { api, type CafeBranch } from '@/api/client';
+import { orderRecommendedCafes, shuffleCafes } from '@/features/discover/recommended-order';
+import { useCafeLocation } from '@/hooks/use-cafe-location';
 
 const CATALOGUE_STORAGE_KEY = 'cafetch.catalogue.v1';
 
@@ -24,6 +26,8 @@ type CatalogueContextValue = {
 const CatalogueContext = createContext<CatalogueContextValue | null>(null);
 
 export function CatalogueProvider({ children }: PropsWithChildren) {
+  const { location, state: locationState } = useCafeLocation();
+  const locationRef = useRef(location);
   const [cafes, setCafes] = useState<CafeBranch[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -44,7 +48,10 @@ export function CatalogueProvider({ children }: PropsWithChildren) {
       }
 
       try {
-        const nextCafes = await api.listAllCafes({ city: 'Chennai' });
+        const nextCafes = orderRecommendedCafes(
+          await api.listAllCafes({ city: 'Chennai' }),
+          locationRef.current
+        );
         const savedAt = Date.now();
 
         if (!mountedRef.current) return;
@@ -80,6 +87,20 @@ export function CatalogueProvider({ children }: PropsWithChildren) {
   }, []);
 
   useEffect(() => {
+    locationRef.current = location;
+  }, [location]);
+
+  useEffect(() => {
+    if (!hasCatalogueRef.current) return;
+
+    if (location) {
+      setCafes((current) => orderRecommendedCafes(current, location));
+    } else if (locationState === 'denied' || locationState === 'unavailable' || locationState === 'error') {
+      setCafes((current) => shuffleCafes(current));
+    }
+  }, [location, locationState]);
+
+  useEffect(() => {
     mountedRef.current = true;
     let active = true;
 
@@ -97,7 +118,7 @@ export function CatalogueProvider({ children }: PropsWithChildren) {
             Array.isArray(parsed.cafes)
           ) {
               hasCatalogueRef.current = true;
-            setCafes(parsed.cafes as CafeBranch[]);
+            setCafes(orderRecommendedCafes(parsed.cafes as CafeBranch[], locationRef.current));
             setLastUpdated(parsed.savedAt);
             setIsStale(true);
             setIsLoading(false);
