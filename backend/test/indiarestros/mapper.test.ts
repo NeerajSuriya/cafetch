@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  hasConsistentCoordinateRepresentations,
   mapRestaurantToBranch,
   mapRestaurantHitToBranch,
   mapPhotos,
@@ -82,6 +83,13 @@ test('parseHours returns null for empty string', () => {
   assert.equal(parseHours(''), null);
   assert.equal(parseHours('   '), null);
   assert.equal(parseHours(undefined), null);
+});
+
+test('coordinate representations must agree before mapping', () => {
+  assert.equal(hasConsistentCoordinateRepresentations(fixtureRestaurantDetail), true);
+  const conflicting = { ...fixtureRestaurantDetail, lat: fixtureRestaurantDetail.lat + 0.001 };
+  assert.equal(hasConsistentCoordinateRepresentations(conflicting), false);
+  assert.throws(() => mapRestaurantToBranch(conflicting), /coordinate representations conflict/);
 });
 
 test('mapRestaurantToBranch maps all fields correctly', () => {

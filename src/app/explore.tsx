@@ -1,7 +1,7 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useMemo, useState, type ComponentProps } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { CafeCard } from '@/components/cafe-card';
 import { CafeFilterSheet } from '@/components/cafe-filter-sheet';
@@ -30,6 +30,8 @@ const quickFilters = ['Rating', 'Budget', 'Parking'];
 
 export default function ExploreScreen() {
   const theme = useTheme();
+  const { scrollTop } = useLocalSearchParams<{ scrollTop?: string | string[] }>();
+  const listRef = useRef<FlatList<ReturnType<typeof toDiscoverCafe>>>(null);
   const { filters, setFilters } = useCafeFilters();
   const { cafes, isLoading, isRefreshing, hasError, isStale, refresh } = useCatalogue();
   const { location, state: locationState, requestLocation } = useCafeLocation();
@@ -42,6 +44,12 @@ export default function ExploreScreen() {
     [discoverCafes, filters, location]
   );
   const activeLabels = getActiveCafeFilterLabels(filters);
+
+  useEffect(() => {
+    if (scrollTop !== undefined) {
+      listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    }
+  }, [scrollTop]);
 
   useEffect(() => {
     if ((filters.maxDistanceKm !== null || filters.sortBy === 'nearest') && !location && !locationState) {
@@ -139,7 +147,14 @@ export default function ExploreScreen() {
         <ThemedText type="subtitle" style={styles.sectionTitle}>
           Popular Areas
         </ThemedText>
-        {availableAreas.length > 0 ? (
+        {isLoading ? (
+          <Surface style={styles.areaLoading}>
+            <ActivityIndicator color={theme.accent} />
+            <ThemedText type="small" themeColor="textSecondary">
+              Loading areas…
+            </ThemedText>
+          </Surface>
+        ) : availableAreas.length > 0 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalList}>
             {availableAreas.map((area, index) => (
               <Pressable
@@ -196,6 +211,7 @@ export default function ExploreScreen() {
   return (
     <ScreenContainer>
       <FlatList
+        ref={listRef}
         data={filteredCafes}
         keyExtractor={(cafe) => cafe.id}
         renderItem={({ item }) => <CafeCard cafe={item} />}
@@ -261,6 +277,7 @@ const styles = StyleSheet.create({
   horizontalList: { gap: 12, paddingRight: 24 },
   pressed: { opacity: 0.78 },
   dataEmpty: { gap: 6, padding: 20 },
+  areaLoading: { alignItems: 'center', gap: 8, padding: 20 },
   areaCard: { width: 164, minHeight: 122, padding: 16, justifyContent: 'space-between' },
   cardTopline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   cardEyebrow: { fontSize: 10, lineHeight: 14, letterSpacing: 1 },

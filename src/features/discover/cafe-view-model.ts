@@ -23,12 +23,20 @@ export type DiscoverCafe = {
   tags: EditorialTag[];
 };
 
-export function getCafeDisplayName(cafeName: string, branchName: string | null): string {
+export function getCafeBranchDisplayName(cafeName: string, branchName: string | null): string | null {
   const brand = cafeName.trim();
   const branch = branchName?.trim();
 
-  if (!branch || brand.toLowerCase() === branch.toLowerCase()) return brand;
-  return `${brand} — ${branch}`;
+  if (!branch || brand.toLowerCase() === branch.toLowerCase()) return null;
+  if (branch.toLowerCase().startsWith(`${brand} - `.toLowerCase())) return null;
+  return branch;
+}
+
+export function getCafeDisplayName(cafeName: string, branchName: string | null): string {
+  const brand = cafeName.trim();
+  const branch = getCafeBranchDisplayName(brand, branchName);
+
+  return branch ? `${brand} — ${branch}` : brand;
 }
 
 export function toDiscoverCafe(branch: CafeBranch): DiscoverCafe {
@@ -94,7 +102,7 @@ export function sortDiscoverCafes(
     if (sortBy === 'highest-rated') return compareNullable(left.rating, right.rating, 'desc') || compareNames(left, right);
     if (sortBy === 'budget-low') return compareNullable(left.priceLevel, right.priceLevel, 'asc') || compareNames(left, right);
     if (sortBy === 'budget-high') return compareNullable(left.priceLevel, right.priceLevel, 'desc') || compareNames(left, right);
-    return Number(right.featured) - Number(left.featured) || compareNames(left, right);
+    return compareNames(left, right);
   });
 }
 
@@ -173,7 +181,7 @@ function compareNullable(left: number | null, right: number | null, direction: '
 }
 
 function compareNames(left: DiscoverCafe, right: DiscoverCafe): number {
-  return left.name.localeCompare(right.name);
+  return left.name.localeCompare(right.name) || left.id.localeCompare(right.id);
 }
 
 function searchScore(cafe: DiscoverCafe, query: string): number {
