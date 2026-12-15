@@ -106,6 +106,7 @@ export default function MapScreen() {
             minzoom={17}
             layout={{
               'text-field': ['get', 'name'],
+              'text-font': ['Noto Sans Regular'],
               'text-size': 14,
               'text-anchor': 'left',
               'text-offset': [1.2, 0],
