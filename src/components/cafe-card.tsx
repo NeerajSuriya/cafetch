@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 
 import { shouldShowFavoriteControl } from '@/components/cafe-card-favorite';
-import { CafeImage, CafeImageSkeleton } from '@/components/cafe-image';
+import { CafeImage } from '@/components/cafe-image';
 import { CafePreviewSheet } from '@/components/cafe-preview-sheet';
 import { FavoriteButton } from '@/components/favorite-button';
 import { ThemedText } from '@/components/themed-text';
@@ -54,6 +54,7 @@ export const CafeCard = memo(function CafeCard({ cafe, location, showFavorite }:
   const photoCount = isDiscoverCafe ? (cafe.photos.length || (cafe.primaryPhoto ? 1 : 0)) : 0;
   const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
   const [previewVisible, setPreviewVisible] = useState(false);
+  const [artworkSize, setArtworkSize] = useState({ width: 0, height: 0 });
   const safePhotoIndex = Math.max(0, Math.min(currentPhotoIndex, photoPages.length - 1));
   const metadata = [
     priceLevel === null ? null : '₹'.repeat(priceLevel),
@@ -68,7 +69,15 @@ export const CafeCard = memo(function CafeCard({ cafe, location, showFavorite }:
       onPress={isDiscoverCafe ? () => setPreviewVisible(true) : undefined}
       style={({ pressed }) => pressed && styles.pressed}>
         <Surface style={styles.card}>
-          <View style={[styles.artwork, { backgroundColor: theme.backgroundSelected }]}>
+          <View
+            onLayout={({ nativeEvent: { layout } }) => {
+              setArtworkSize((current) =>
+                current.width === layout.width && current.height === layout.height
+                  ? current
+                  : { width: layout.width, height: layout.height }
+              );
+            }}
+            style={[styles.artwork, { backgroundColor: theme.backgroundSelected }]}>
             <ScrollView
               accessibilityLabel={
                 photoCount > 1
@@ -78,7 +87,6 @@ export const CafeCard = memo(function CafeCard({ cafe, location, showFavorite }:
               decelerationRate="fast"
               horizontal
               nestedScrollEnabled
-              onTouchStart={(event) => event.stopPropagation()}
               onMomentumScrollEnd={(event: NativeSyntheticEvent<NativeScrollEvent>) => {
                 const width = event.nativeEvent.layoutMeasurement.width;
                 const nextIndex = width > 0 ? Math.round(event.nativeEvent.contentOffset.x / width) : 0;
@@ -87,25 +95,22 @@ export const CafeCard = memo(function CafeCard({ cafe, location, showFavorite }:
               pagingEnabled
               showsHorizontalScrollIndicator={false}
               style={styles.photoScroller}>
-              {photoPages.map((photo, index) => {
-                const shouldLoadPhoto = Math.abs(index - safePhotoIndex) <= 1;
-
-                return (
-                  <View key={`${photo?.imageUrl ?? 'placeholder'}-${index}`} style={styles.photoPage}>
-                    {shouldLoadPhoto ? (
-                      <CafeImage
-                        uri={photo?.thumbnailUrl ?? photo?.imageUrl}
-                        contentFit="cover"
-                        loading={index === safePhotoIndex ? 'eager' : 'lazy'}
-                        priority={index === safePhotoIndex ? 'high' : 'low'}
-                        style={styles.artworkImage}
-                      />
-                    ) : (
-                      <CafeImageSkeleton style={styles.artworkImage} />
-                    )}
-                  </View>
-                );
-              })}
+              {photoPages.map((photo, index) => (
+                <View
+                  key={`${photo?.imageUrl ?? 'placeholder'}-${index}`}
+                  style={[
+                    styles.photoPage,
+                    artworkSize.width > 0 ? { width: artworkSize.width, height: artworkSize.height } : null,
+                  ]}>
+                  <CafeImage
+                    uri={photo?.thumbnailUrl ?? photo?.imageUrl}
+                    contentFit="cover"
+                    loading={index === safePhotoIndex ? 'eager' : 'lazy'}
+                    priority={index === safePhotoIndex ? 'high' : 'low'}
+                    style={styles.artworkImage}
+                  />
+                </View>
+              ))}
             </ScrollView>
             {isFeatured ? (
               <ThemedText type="small" themeColor="textSecondary" style={styles.featuredLabel}>
@@ -212,11 +217,16 @@ const styles = StyleSheet.create({
   },
   photoPage: {
     width: '100%',
-    height: '100%',
+    aspectRatio: 3 / 2,
+    flexGrow: 0,
+    flexShrink: 0,
   },
   artworkImage: {
-    width: '100%',
-    height: '100%',
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
   },
   pagination: {
     position: 'absolute',

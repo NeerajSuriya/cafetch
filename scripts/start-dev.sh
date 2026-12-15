@@ -186,7 +186,16 @@ case "$target" in
     ;;
   tunnel)
     use_lan_api=true
-    launch_args+=(--tunnel)
+    # Tunnel mode must launch the installed Android development client, not web.
+    launch_args=(--dev-client --tunnel --android)
+    filtered_args=()
+    for arg in "$@"; do
+      case "$arg" in
+        --dev-client|--go|--web|--android|-d|-g|-w|-a) ;;
+        *) filtered_args+=("$arg") ;;
+      esac
+    done
+    set -- "${filtered_args[@]}"
     ;;
   web|ios)
     ;;

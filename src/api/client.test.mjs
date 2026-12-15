@@ -43,6 +43,21 @@ test('parses JSON responses and safely encodes cafe IDs', async () => {
   assert.equal(requestedUrl, 'https://api.example.test/v1/cafes/id%2Fwith%3Freserved');
 });
 
+test('normalizes deployed catalogue rows that omit photo summaries', async () => {
+  withBaseUrl('https://catalogue-shape.example');
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    data: [{
+      id: 'branch-1',
+      primaryPhoto: { imageUrl: 'https://images.example/cover.jpg', thumbnailUrl: null },
+    }],
+    pagination: { page: 1, pageSize: 100, total: '1', totalPages: '1' },
+  }), { status: 200 });
+
+  const response = await api.listCafes();
+
+  assert.deepEqual(response.data[0].photos, [response.data[0].primaryPhoto]);
+});
+
 test('deduplicates and briefly caches identical catalogue requests', async () => {
   withBaseUrl('https://cache-test.example');
   let requests = 0;

@@ -1,5 +1,18 @@
 services:
   - type: web
+    name: cafetch-web
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npx expo export --platform web
+    startCommand: npx expo serve dist --port $PORT
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22.13.0"
+      - key: EXPO_PUBLIC_API_BASE_URL
+        value: https://cafetch-api.onrender.com
+
+  - type: web
     name: cafetch-api
     runtime: node
     plan: free

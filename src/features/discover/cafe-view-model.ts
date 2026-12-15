@@ -7,6 +7,7 @@ export type DiscoverCafe = {
   name: string;
   cafeName: string;
   branchName: string | null;
+  googlePlaceId?: string | null;
   address: string;
   area: string | null;
   city: string;
@@ -46,6 +47,7 @@ export function toDiscoverCafe(branch: CafeBranch): DiscoverCafe {
     name: getCafeDisplayName(branch.cafe.name, branch.branchName),
     cafeName: branch.cafe.name,
     branchName: branch.branchName,
+    ...(branch.googlePlaceId ? { googlePlaceId: branch.googlePlaceId } : {}),
     address: branch.address,
     area: branch.area,
     city: branch.city,
@@ -59,7 +61,7 @@ export function toDiscoverCafe(branch: CafeBranch): DiscoverCafe {
     editorialSummary: branch.editorialSummary,
     featured: branch.featured,
     primaryPhoto: branch.primaryPhoto ?? null,
-    photos: branch.photos ?? [],
+    photos: Array.isArray(branch.photos) ? branch.photos : [],
     tags: branch.tags ?? [],
   };
 }

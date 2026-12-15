@@ -281,3 +281,18 @@ test('uses the injected database for health and hides database errors', async ()
     await failingApp.close();
   }
 });
+
+test('allows browser reads for public API routes without exposing admin routes to CORS', async () => {
+  const { database } = mockDatabase(() => []);
+  const app = buildApp({ database, logger: false });
+
+  try {
+    const health = await app.inject({ method: 'GET', url: '/health', headers: { origin: 'https://cafetch.example' } });
+    assert.equal(health.headers['access-control-allow-origin'], '*');
+
+    const admin = await app.inject({ method: 'GET', url: '/admin', headers: { origin: 'https://cafetch.example' } });
+    assert.equal(admin.headers['access-control-allow-origin'], undefined);
+  } finally {
+    await app.close();
+  }
+});
