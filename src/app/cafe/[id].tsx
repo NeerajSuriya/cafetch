@@ -1,13 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useCallback, useEffect, useState, type ComponentProps } from 'react';
 import {
-  Alert,
   FlatList,
-  Linking,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,16 +14,18 @@ import {
 
 import { ApiError, api, type CafeDetailResponse } from '@/api/client';
 import { CafeImage } from '@/components/cafe-image';
+import { CafeLocationActions } from '@/components/cafe-location-actions';
+import { PhotoGalleryModal } from '@/components/photo-gallery-modal';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { ScreenContainer } from '@/components/ui/screen-container';
 import { Surface } from '@/components/ui/surface';
 import { MaxContentWidth } from '@/constants/theme';
+import { getCafeDisplayName } from '@/features/discover/cafe-view-model';
 import { useTheme } from '@/hooks/use-theme';
 
 const icons = {
   back: { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' },
-  close: { ios: 'xmark', android: 'close', web: 'close' },
   coffee: { ios: 'cup.and.saucer.fill', android: 'coffee', web: 'coffee' },
   star: { ios: 'star.fill', android: 'star', web: 'star' },
   distance: { ios: 'location.fill', android: 'location_on', web: 'location_on' },
@@ -122,21 +119,10 @@ export default function CafeDetailsScreen() {
   const safePhotoIndex = Math.min(currentPhotoIndex, Math.max(photos.length - 1, 0));
   const location = [cafe.address, cafe.area, cafe.city].filter(Boolean).join(', ');
   const branchLocation = [cafe.branchName, cafe.area, cafe.city].filter(Boolean).join(' · ');
-  const directionsDestination =
-    cafe.latitude !== null && cafe.longitude !== null ? `${cafe.latitude},${cafe.longitude}` : location;
-  const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(directionsDestination)}`;
 
   const updatePhotoIndex = (event: NativeSyntheticEvent<NativeScrollEvent>, itemWidth: number) => {
     const nextIndex = Math.round(event.nativeEvent.contentOffset.x / itemWidth);
     setCurrentPhotoIndex(Math.max(0, Math.min(nextIndex, photos.length - 1)));
-  };
-
-  const openDirections = async () => {
-    try {
-      await Linking.openURL(directionsUrl);
-    } catch {
-      Alert.alert('Directions unavailable', 'Please try again in a moment.');
-    }
   };
 
   return (
@@ -262,87 +248,26 @@ export default function CafeDetailsScreen() {
           <InfoRow icon={icons.distance} title="Location" detail={location} iconColor={theme.accent} />
         </Surface>
 
-        <Button label="Get directions" onPress={() => void openDirections()} style={styles.directionsButton} />
+        <CafeLocationActions
+          cafe={{ id: cafe.id, name: getCafeDisplayName(cafe.cafe.name, cafe.branchName) }}
+          context="detail"
+          address={cafe.address}
+          area={cafe.area}
+          city={cafe.city}
+          latitude={cafe.latitude}
+          longitude={cafe.longitude}
+          googlePlaceId={cafe.googlePlaceId}
+        />
       </ScrollView>
 
-      <Modal
-        visible={fullscreenVisible && photos.length > 0}
-        animationType="fade"
-        presentationStyle="fullScreen"
-        onRequestClose={() => setFullscreenVisible(false)}>
-        <View style={styles.fullscreen}>
-          <Pressable
-            accessibilityLabel="Close photo viewer"
-            accessibilityRole="button"
-            onPress={() => setFullscreenVisible(false)}
-            style={styles.closeButton}>
-            <SymbolView name={icons.close} size={24} tintColor="#FFFFFF" />
-          </Pressable>
-          <FlatList
-            data={photos}
-            horizontal
-            pagingEnabled
-            initialScrollIndex={safePhotoIndex}
-            initialNumToRender={1}
-            maxToRenderPerBatch={2}
-            windowSize={3}
-            keyExtractor={(photo) => `fullscreen-${photo.id}`}
-            showsHorizontalScrollIndicator={false}
-            getItemLayout={(_data, index) => ({ length: windowWidth, offset: windowWidth * index, index })}
-            onMomentumScrollEnd={(event) => updatePhotoIndex(event, windowWidth)}
-            renderItem={({ item, index }) => (
-              <View style={{ width: windowWidth }}>
-                <ZoomablePhoto uri={item.imageUrl} isVisible={index === safePhotoIndex} />
-              </View>
-            )}
-          />
-          <View pointerEvents="none" style={styles.fullscreenCounter}>
-            <ThemedText type="small" style={styles.photoCounterText}>
-              {safePhotoIndex + 1} / {photos.length}
-            </ThemedText>
-          </View>
-        </View>
-      </Modal>
+      <PhotoGalleryModal
+        initialIndex={safePhotoIndex}
+        onClose={() => setFullscreenVisible(false)}
+        onIndexChange={setCurrentPhotoIndex}
+        photos={photos}
+        visible={fullscreenVisible}
+      />
     </ScreenContainer>
-  );
-}
-
-type ZoomablePhotoProps = {
-  uri: string;
-  isVisible: boolean;
-};
-
-function ZoomablePhoto({ isVisible, uri }: ZoomablePhotoProps) {
-  const scale = useSharedValue(1);
-  const savedScale = useSharedValue(1);
-  const pinch = Gesture.Pinch()
-    .onStart(() => {
-      savedScale.value = scale.value;
-    })
-    .onUpdate((event) => {
-      scale.value = Math.min(Math.max(savedScale.value * event.scale, 1), 4);
-    });
-  const doubleTap = Gesture.Tap()
-    .numberOfTaps(2)
-    .onEnd(() => {
-      scale.value = withTiming(scale.value > 1 ? 1 : 2.5);
-    });
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
-
-  return (
-    <GestureDetector gesture={Gesture.Simultaneous(pinch, doubleTap)}>
-      <Animated.View style={[styles.zoomViewport, animatedStyle]}>
-        <CafeImage
-          uri={uri}
-          contentFit="contain"
-          loading={isVisible ? 'eager' : 'lazy'}
-          priority={isVisible ? 'high' : 'low'}
-          style={styles.fullscreenImage}
-        />
-      </Animated.View>
-    </GestureDetector>
   );
 }
 
@@ -511,42 +436,5 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
-  },
-  directionsButton: {
-    marginTop: 20,
-  },
-  fullscreen: {
-    flex: 1,
-    backgroundColor: '#000000',
-    justifyContent: 'center',
-  },
-  zoomViewport: {
-    width: '100%',
-    height: '100%',
-  },
-  fullscreenImage: {
-    width: '100%',
-    height: '100%',
-  },
-  closeButton: {
-    position: 'absolute',
-    top: 18,
-    right: 18,
-    zIndex: 1,
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.58)',
-  },
-  fullscreenCounter: {
-    position: 'absolute',
-    bottom: 24,
-    alignSelf: 'center',
-    borderRadius: 14,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    backgroundColor: 'rgba(0, 0, 0, 0.58)',
   },
 });

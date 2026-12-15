@@ -1,31 +1,29 @@
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useMemo, useState, type ComponentProps } from 'react';
+import { useEffect, useMemo, useState, type ComponentProps } from 'react';
 import {
-  Alert,
   FlatList,
-  Linking,
   Modal,
   PanResponder,
   Pressable,
+  ScrollView,
   StyleSheet,
-  useWindowDimensions,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { api, type CafePhotoSummary } from '@/api/client';
 import { CafeImage } from '@/components/cafe-image';
-import { FavoriteButton } from '@/components/favorite-button';
+import { CafeLocationActions } from '@/components/cafe-location-actions';
+import { PhotoGalleryModal } from '@/components/photo-gallery-modal';
 import { ThemedText } from '@/components/themed-text';
 import type { DiscoverCafe } from '@/features/discover/cafe-view-model';
 import { useTheme } from '@/hooks/use-theme';
 import { distanceBetweenKm, type CafeLocation } from '@/utils/cafe-filters';
 
 const icons = {
-  arrow: { ios: 'arrow.right', android: 'arrow_forward', web: 'arrow_forward' },
-  directions: { ios: 'location.fill', android: 'directions', web: 'directions' },
   star: { ios: 'star.fill', android: 'star', web: 'star' },
 } as const satisfies Record<string, ComponentProps<typeof SymbolView>['name']>;
 
@@ -39,18 +37,44 @@ type CafePreviewSheetProps = {
 export function CafePreviewSheet({ cafe, location, onClose, visible }: CafePreviewSheetProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { width: windowWidth } = useWindowDimensions();
-  const photoWidth = Math.max(windowWidth - 40, 1);
-  const photoPages = cafe.photos.length > 0 ? cafe.photos : cafe.primaryPhoto ? [cafe.primaryPhoto] : [null];
-  const photoCount = cafe.photos.length || (cafe.primaryPhoto ? 1 : 0);
+  const [photoWidth, setPhotoWidth] = useState(0);
   const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
+  const [fullscreenVisible, setFullscreenVisible] = useState(false);
+  const [detailPhotos, setDetailPhotos] = useState<CafePhotoSummary[] | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (cafe.photos.length > 1) {
+      setDetailPhotos(cafe.photos);
+      return () => {
+        active = false;
+      };
+    }
+
+    setDetailPhotos(null);
+    void api
+      .getCafe(cafe.id)
+      .then((response) => {
+        if (active) setDetailPhotos(response.data.photos);
+      })
+      .catch(() => {
+        // The catalogue photos remain available when the detail request fails.
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [cafe.id, cafe.photos]);
+
+  const availablePhotos = detailPhotos ?? cafe.photos;
+  const photoPages = availablePhotos.length > 0 ? availablePhotos : cafe.primaryPhoto ? [cafe.primaryPhoto] : [null];
+  const photoCount = availablePhotos.length || (cafe.primaryPhoto ? 1 : 0);
+  const galleryPhotos = photoPages.filter((photo): photo is NonNullable<typeof photo> => photo !== null);
   const distanceKm =
     location && cafe.latitude !== null && cafe.longitude !== null
       ? distanceBetweenKm(location, { latitude: cafe.latitude, longitude: cafe.longitude })
       : null;
   const address = [cafe.address, cafe.area, cafe.city].filter(Boolean).join(', ');
-  const directionsDestination =
-    cafe.latitude !== null && cafe.longitude !== null ? `${cafe.latitude},${cafe.longitude}` : address;
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -66,23 +90,14 @@ export function CafePreviewSheet({ cafe, location, onClose, visible }: CafePrevi
   );
   const safePhotoIndex = Math.min(currentPhotoIndex, Math.max(photoPages.length - 1, 0));
 
-  const openDirections = async () => {
-    try {
-      await Linking.openURL(
-        `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(directionsDestination)}`
-      );
-    } catch {
-      Alert.alert('Directions unavailable', 'Please try again in a moment.');
-    }
-  };
-
   const viewDetails = () => {
     onClose();
     router.push({ pathname: '/cafe/[id]', params: { id: cafe.id } });
   };
 
   return (
-    <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
+    <>
+      <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
       <View style={styles.modalRoot}>
         <Pressable accessibilityLabel="Close café preview" accessibilityRole="button" onPress={onClose} style={styles.backdrop} />
         <View
@@ -91,7 +106,7 @@ export function CafePreviewSheet({ cafe, location, onClose, visible }: CafePrevi
             {
               backgroundColor: theme.surface,
               borderColor: theme.border,
-              paddingBottom: Math.max(insets.bottom, 16),
+              paddingBottom: Math.max(insets.bottom + 8, 20),
             },
           ]}>
           <View {...panResponder.panHandlers} style={styles.dragArea}>
@@ -105,11 +120,22 @@ export function CafePreviewSheet({ cafe, location, onClose, visible }: CafePrevi
             maxToRenderPerBatch={2}
             windowSize={3}
             keyExtractor={(photo, index) => `${photo?.imageUrl ?? 'placeholder'}-${index}`}
+            onLayout={({ nativeEvent: { layout } }) => {
+              setPhotoWidth((current) => (current === layout.width ? current : layout.width));
+            }}
             showsHorizontalScrollIndicator={false}
-            getItemLayout={(_data, index) => ({ length: photoWidth, offset: photoWidth * index, index })}
-            onMomentumScrollEnd={(event) => updatePhotoIndex(event, photoWidth, photoPages.length, setCurrentPhotoIndex)}
+            getItemLayout={
+              photoWidth > 0 ? (_data, index) => ({ length: photoWidth, offset: photoWidth * index, index }) : undefined
+            }
+            onMomentumScrollEnd={(event) =>
+              updatePhotoIndex(event, event.nativeEvent.layoutMeasurement.width, photoPages.length, setCurrentPhotoIndex)
+            }
             renderItem={({ item, index }) => (
-              <View style={{ width: photoWidth }}>
+              <Pressable
+                accessibilityLabel={`Open photo ${index + 1} of ${Math.max(photoCount, 1)} fullscreen`}
+                accessibilityRole="button"
+                onPress={() => setFullscreenVisible(true)}
+                style={[styles.photoPage, { width: photoWidth > 0 ? photoWidth : '100%' }]}>
                 <CafeImage
                   uri={item?.thumbnailUrl ?? item?.imageUrl}
                   contentFit="cover"
@@ -117,18 +143,38 @@ export function CafePreviewSheet({ cafe, location, onClose, visible }: CafePrevi
                   priority={index === safePhotoIndex ? 'high' : 'low'}
                   style={styles.photo}
                 />
-              </View>
+              </Pressable>
             )}
           />
           {photoCount > 1 ? (
-            <View pointerEvents="none" style={styles.photoOverlay}>
-              <ThemedText type="small" style={styles.counterText}>
-                {safePhotoIndex + 1}/{photoCount}
-              </ThemedText>
-            </View>
+            <>
+              <View pointerEvents="none" style={styles.photoOverlay}>
+                <ThemedText type="small" style={styles.counterText}>
+                  {safePhotoIndex + 1}/{photoCount}
+                </ThemedText>
+              </View>
+              <View pointerEvents="none" style={styles.pagination}>
+                {photoPages.map((_, index) => (
+                  <View
+                    key={index}
+                    style={[
+                      styles.dot,
+                      {
+                        backgroundColor: index === safePhotoIndex ? theme.accent : theme.surface,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  />
+                ))}
+              </View>
+            </>
           ) : null}
 
-          <View style={styles.content}>
+          <ScrollView
+            bounces={false}
+            contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator={false}
+            style={styles.contentScroll}>
             <View style={styles.headingRow}>
               <View style={styles.headingCopy}>
                 <ThemedText type="title" style={styles.name}>
@@ -157,39 +203,29 @@ export function CafePreviewSheet({ cafe, location, onClose, visible }: CafePrevi
               {address}
             </ThemedText>
 
-            <View style={styles.actions}>
-              <View style={styles.saveAction}>
-                <FavoriteButton cafe={cafe} />
-                <ThemedText type="small">Save</ThemedText>
-              </View>
-              <PreviewAction icon={icons.directions} label="Directions" onPress={() => void openDirections()} />
-              <PreviewAction icon={icons.arrow} label="Full details" onPress={viewDetails} />
-            </View>
-          </View>
+            <CafeLocationActions
+              cafe={{ id: cafe.id, name: cafe.name }}
+              context="preview"
+              address={cafe.address}
+              area={cafe.area}
+              city={cafe.city}
+              latitude={cafe.latitude}
+              longitude={cafe.longitude}
+              googlePlaceId={cafe.googlePlaceId}
+              onFullDetails={viewDetails}
+            />
+          </ScrollView>
         </View>
       </View>
     </Modal>
-  );
-}
-
-type PreviewActionProps = {
-  icon: ComponentProps<typeof SymbolView>['name'];
-  label: string;
-  onPress: () => void;
-};
-
-function PreviewAction({ icon, label, onPress }: PreviewActionProps) {
-  const theme = useTheme();
-
-  return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [styles.action, { borderColor: theme.border }, pressed && styles.pressed]}>
-      <SymbolView name={icon} size={17} tintColor={theme.primary} />
-      <ThemedText type="small">{label}</ThemedText>
-    </Pressable>
+    <PhotoGalleryModal
+      initialIndex={safePhotoIndex}
+      onClose={() => setFullscreenVisible(false)}
+      onIndexChange={setCurrentPhotoIndex}
+      photos={galleryPhotos}
+      visible={fullscreenVisible}
+    />
+  </>
   );
 }
 
@@ -213,7 +249,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(20, 14, 10, 0.42)',
   },
   sheet: {
-    maxHeight: '88%',
+    maxHeight: '92%',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     borderWidth: 1,
@@ -229,9 +265,12 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
   },
+  photoPage: {
+    height: 210,
+  },
   photo: {
     width: '100%',
-    height: 210,
+    height: '100%',
   },
   photoOverlay: {
     position: 'absolute',
@@ -244,6 +283,25 @@ const styles = StyleSheet.create({
   },
   counterText: {
     color: '#FFFFFF',
+  },
+  pagination: {
+    position: 'absolute',
+    bottom: 12,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 5,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    borderWidth: 1,
+  },
+  contentScroll: {
+    flexShrink: 1,
   },
   content: {
     padding: 20,
@@ -272,28 +330,5 @@ const styles = StyleSheet.create({
   },
   address: {
     lineHeight: 20,
-  },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 6,
-  },
-  saveAction: {
-    alignItems: 'center',
-    gap: 3,
-  },
-  action: {
-    minHeight: 46,
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-    paddingHorizontal: 6,
-  },
-  pressed: {
-    opacity: 0.72,
   },
 });

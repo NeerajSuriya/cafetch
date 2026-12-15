@@ -267,9 +267,21 @@ function requestError(reply: { code: (statusCode: number) => { send: (payload: u
   });
 }
 
+function isPublicApiPath(path: string): boolean {
+  return path === '/health' || path === '/v1/cafes' || path.startsWith('/v1/cafes/');
+}
+
 export function buildApp(options: { database?: Database; logger?: boolean } = {}) {
   const app = Fastify({ logger: options.logger ?? true });
   const database = () => options.database ?? getDatabasePool();
+
+  app.addHook('onSend', async (request, reply, payload) => {
+    const path = request.url.split('?')[0] ?? request.url;
+    if (isPublicApiPath(path)) {
+      reply.header('Access-Control-Allow-Origin', '*');
+    }
+    return payload;
+  });
 
   app.setErrorHandler((error, request, reply) => {
     app.log.error({ err: error, method: request.method, url: request.url }, 'Backend API request failed');

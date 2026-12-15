@@ -74,6 +74,10 @@ test('maps a backend branch without inventing nullable UI values', () => {
   });
 });
 
+test('keeps cached catalogue photo fields array-compatible', () => {
+  assert.deepEqual(toDiscoverCafe({ ...branch, photos: { stale: true } }).photos, []);
+});
+
 test('applies only rating, price, and parking filters supported by list data', () => {
   const cafes = [
     toDiscoverCafe({ ...branch, id: 'rated', ratingValue: 4.5, priceLevel: 2, parkingAvailable: true }),

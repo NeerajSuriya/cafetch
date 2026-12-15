@@ -21,6 +21,7 @@ export type CafeBranch = {
     name: string;
   };
   branchName: string | null;
+  googlePlaceId?: string | null;
   address: string;
   area: string | null;
   city: string;
@@ -313,6 +314,16 @@ async function get<T>(path: string, query?: QueryParameters, cacheTtlMs = 0): Pr
   }
 }
 
+function normalizeListBranch(branch: CafeBranch): CafeBranch {
+  const photos = Array.isArray(branch.photos) && branch.photos.length > 0
+    ? branch.photos
+    : branch.primaryPhoto
+      ? [branch.primaryPhoto]
+      : [];
+
+  return { ...branch, photos };
+}
+
 async function listAllCafes(parameters: Omit<ListCafesParameters, 'page' | 'pageSize'> = {}): Promise<CafeBranch[]> {
   const cafesById = new Map<string, CafeBranch>();
   let page = 1;
@@ -330,8 +341,10 @@ async function listAllCafes(parameters: Omit<ListCafesParameters, 'page' | 'page
 
 export const api = {
   getHealth: () => get<HealthResponse>('health'),
-  listCafes: (parameters: ListCafesParameters = {}) =>
-    get<ListCafesResponse>('v1/cafes', parameters, responseCacheTtlMs),
+  listCafes: async (parameters: ListCafesParameters = {}) => {
+    const response = await get<ListCafesResponse>('v1/cafes', parameters, responseCacheTtlMs);
+    return { ...response, data: response.data.map(normalizeListBranch) };
+  },
   listAllCafes,
   getCafe: (id: string) =>
     get<CafeDetailResponse>(`v1/cafes/${encodeURIComponent(id)}`, undefined, responseCacheTtlMs),
