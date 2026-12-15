@@ -5,6 +5,7 @@ export type HealthResponse = {
 export type CafePhotoSummary = {
   imageUrl: string;
   thumbnailUrl: string | null;
+  isPrimary?: boolean;
 };
 
 export type EditorialTag = {
@@ -35,6 +36,7 @@ export type CafeBranch = {
   editorialSummary: string | null;
   featured: boolean;
   primaryPhoto: CafePhotoSummary | null;
+  photos: CafePhotoSummary[];
   tags: EditorialTag[];
 };
 
