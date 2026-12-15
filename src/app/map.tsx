@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import {
   Camera,
+  GeoJSONSource,
+  Layer,
   Map as MapLibreView,
   Marker,
   type CameraRef,
@@ -12,7 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { CafeFilterSheet } from '@/components/cafe-filter-sheet';
 import { ThemedText } from '@/components/themed-text';
 import { filterDiscoverCafes, toDiscoverCafe, countActiveDiscoverFilters } from '@/features/discover/cafe-view-model';
-import { toMappableCafes } from '@/features/map-cafes';
+import { mapCafeName, toMappableCafes } from '@/features/map-cafes';
 import { useCafeLocation } from '@/hooks/use-cafe-location';
 import { useCatalogue } from '@/hooks/use-catalogue';
 import { useCafeFilters } from '@/hooks/use-cafe-filters';
@@ -40,6 +42,21 @@ export default function MapScreen() {
     [cafes, filteredIds]
   );
   const mappableCafes = useMemo(() => toMappableCafes(visibleCafes), [visibleCafes]);
+  const cafeLabelData = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: mappableCafes.map((cafe) => ({
+        type: 'Feature' as const,
+        id: cafe.id,
+        properties: { name: mapCafeName(cafe) },
+        geometry: {
+          type: 'Point' as const,
+          coordinates: [cafe.longitude, cafe.latitude] as [number, number],
+        },
+      })),
+    }),
+    [mappableCafes]
+  );
   const missingCoordinateCount = visibleCafes.length - mappableCafes.length;
   const activeFilterCount = countActiveDiscoverFilters(filters);
 
@@ -82,6 +99,27 @@ export default function MapScreen() {
         logo
         style={StyleSheet.absoluteFill}>
         <Camera initialViewState={{ center: chennaiCenter, zoom: chennaiZoom }} ref={cameraRef} />
+        <GeoJSONSource id="cafe-labels" data={cafeLabelData}>
+          <Layer
+            id="cafe-name-labels"
+            type="symbol"
+            minzoom={17}
+            layout={{
+              'text-field': ['get', 'name'],
+              'text-size': 14,
+              'text-anchor': 'left',
+              'text-offset': [1.2, 0],
+              'text-allow-overlap': false,
+              'text-ignore-placement': false,
+            }}
+            paint={{
+              'text-color': theme.text,
+              'text-halo-color': theme.surface,
+              'text-halo-width': 2,
+              'text-halo-blur': 0.2,
+            }}
+          />
+        </GeoJSONSource>
         {mappableCafes.map((cafe) => (
           <Marker
             key={cafe.id}
