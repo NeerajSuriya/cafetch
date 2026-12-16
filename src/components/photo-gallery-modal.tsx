@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import {
   FlatList,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -62,6 +63,8 @@ export function PhotoGalleryModal({ initialIndex = 0, onClose, onIndexChange, ph
         </Pressable>
         <FlatList
           data={photos}
+          style={styles.gallery}
+          contentContainerStyle={styles.galleryContent}
           horizontal
           pagingEnabled
           initialScrollIndex={safeInitialIndex}
@@ -73,7 +76,7 @@ export function PhotoGalleryModal({ initialIndex = 0, onClose, onIndexChange, ph
           getItemLayout={(_data, index) => ({ length: windowWidth, offset: windowWidth * index, index })}
           onMomentumScrollEnd={updatePhotoIndex}
           renderItem={({ item, index }) => (
-            <View style={{ width: windowWidth }}>
+            <View style={{ width: windowWidth, height: '100%' }}>
               <ZoomablePhoto uri={item.imageUrl} isVisible={index === safeCurrentIndex} />
             </View>
           )}
@@ -97,7 +100,25 @@ type ZoomablePhotoProps = {
   isVisible: boolean;
 };
 
-function ZoomablePhoto({ isVisible, uri }: ZoomablePhotoProps) {
+function ZoomablePhoto(props: ZoomablePhotoProps) {
+  if (Platform.OS === 'web') {
+    return (
+      <View style={styles.zoomViewport}>
+        <CafeImage
+          uri={props.uri}
+          contentFit="contain"
+          loading={props.isVisible ? 'eager' : 'lazy'}
+          priority={props.isVisible ? 'high' : 'low'}
+          style={styles.fullscreenImage}
+        />
+      </View>
+    );
+  }
+
+  return <NativeZoomablePhoto {...props} />;
+}
+
+function NativeZoomablePhoto({ isVisible, uri }: ZoomablePhotoProps) {
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
   const pinch = Gesture.Pinch()
@@ -136,6 +157,12 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#000000',
     justifyContent: 'center',
+  },
+  gallery: {
+    flex: 1,
+  },
+  galleryContent: {
+    height: '100%',
   },
   zoomViewport: {
     width: '100%',

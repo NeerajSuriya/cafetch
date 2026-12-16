@@ -1,5 +1,5 @@
 import { SymbolView } from 'expo-symbols';
-import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import type { ComponentProps } from 'react';
 
 import { FavoriteButton } from '@/components/favorite-button';
@@ -27,6 +27,11 @@ export function CafeLocationActions({ cafe, context, onFullDetails, ...target }:
   const theme = useTheme();
 
   const openUrl = async (url: string, title: string) => {
+    if (Platform.OS === 'web') {
+      window.location.assign(url);
+      return;
+    }
+
     try {
       await Linking.openURL(url);
     } catch {

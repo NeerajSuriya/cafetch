@@ -147,6 +147,8 @@ export default function CafeDetailsScreen() {
               <>
                 <FlatList
                   data={photos}
+                  style={StyleSheet.absoluteFill}
+                  contentContainerStyle={styles.galleryContent}
                   horizontal
                   pagingEnabled
                   initialNumToRender={1}
@@ -161,7 +163,7 @@ export default function CafeDetailsScreen() {
                       accessibilityLabel={`Open photo ${index + 1} of ${photos.length} fullscreen`}
                       accessibilityRole="button"
                       onPress={() => setFullscreenVisible(true)}
-                      style={{ width: galleryWidth }}>
+                      style={{ width: galleryWidth, height: '100%' }}>
                       <CafeImage
                         uri={item.thumbnailUrl ?? item.imageUrl}
                         contentFit="cover"
@@ -350,6 +352,9 @@ const styles = StyleSheet.create({
   heroArtwork: {
     aspectRatio: 3 / 2,
     overflow: 'hidden',
+  },
+  galleryContent: {
+    height: '100%',
   },
   heroImage: {
     bottom: 0,
