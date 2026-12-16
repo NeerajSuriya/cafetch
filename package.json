@@ -45,7 +45,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "node --test --experimental-strip-types src/api/client.test.mjs src/components/cafe-card-favorite.test.mjs src/features/discover/cafe-view-model.test.mjs src/features/map-cafes.test.mjs src/features/saved/saved-cafes.test.mjs src/utils/google-maps.test.mjs",
+    "test": "node --test --experimental-strip-types src/api/client.test.mjs src/components/cafe-card-favorite.test.mjs src/features/discover/cafe-view-model.test.mjs src/features/map-cafes.test.mjs src/features/saved/saved-cafes.test.mjs src/utils/discover-scroll.test.mjs src/utils/google-maps.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "expo": {

@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -22,6 +22,7 @@ import { useCatalogue } from '@/hooks/use-catalogue';
 import { useCafeFilters } from '@/hooks/use-cafe-filters';
 import { useTheme } from '@/hooks/use-theme';
 import { getActiveCafeFilterLabels, getSortLabel } from '@/utils/cafe-filters';
+import { registerDiscoverScrollHandler } from '@/utils/discover-scroll';
 
 const icons = {
   arrow: { ios: 'arrow.up.right', android: 'north_east', web: 'north_east' },
@@ -31,7 +32,6 @@ const quickFilters = ['Rating', 'Budget', 'Parking'];
 
 export default function ExploreScreen() {
   const theme = useTheme();
-  const { scrollTop } = useLocalSearchParams<{ scrollTop?: string | string[] }>();
   const listRef = useRef<FlatList<ReturnType<typeof toDiscoverCafe>>>(null);
   const { filters, setFilters } = useCafeFilters();
   const { cafes, isLoading, isRefreshing, hasError, isStale, refresh } = useCatalogue();
@@ -49,11 +49,13 @@ export default function ExploreScreen() {
   );
   const activeLabels = getActiveCafeFilterLabels(filters);
 
-  useEffect(() => {
-    if (scrollTop !== undefined) {
-      listRef.current?.scrollToOffset({ offset: 0, animated: true });
-    }
-  }, [scrollTop]);
+  useEffect(
+    () =>
+      registerDiscoverScrollHandler(() => {
+        listRef.current?.scrollToOffset({ offset: 0, animated: true });
+      }),
+    []
+  );
 
   const header = (
     <>
