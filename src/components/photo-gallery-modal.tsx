@@ -31,7 +31,7 @@ type PhotoGalleryModalProps = {
 };
 
 export function PhotoGalleryModal({ initialIndex = 0, onClose, onIndexChange, photos, visible }: PhotoGalleryModalProps) {
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const safeInitialIndex = Math.min(Math.max(initialIndex, 0), Math.max(photos.length - 1, 0));
   const safeCurrentIndex = Math.min(currentIndex, Math.max(photos.length - 1, 0));
@@ -64,7 +64,6 @@ export function PhotoGalleryModal({ initialIndex = 0, onClose, onIndexChange, ph
         <FlatList
           data={photos}
           style={styles.gallery}
-          contentContainerStyle={styles.galleryContent}
           horizontal
           pagingEnabled
           initialScrollIndex={safeInitialIndex}
@@ -74,9 +73,10 @@ export function PhotoGalleryModal({ initialIndex = 0, onClose, onIndexChange, ph
           keyExtractor={(photo, index) => `fullscreen-${photo.id ?? photo.imageUrl}-${index}`}
           showsHorizontalScrollIndicator={false}
           getItemLayout={(_data, index) => ({ length: windowWidth, offset: windowWidth * index, index })}
+          onScroll={updatePhotoIndex}
           onMomentumScrollEnd={updatePhotoIndex}
           renderItem={({ item, index }) => (
-            <View style={{ width: windowWidth, height: '100%' }}>
+            <View style={{ width: windowWidth, height: windowHeight }}>
               <ZoomablePhoto uri={item.imageUrl} isVisible={index === safeCurrentIndex} />
             </View>
           )}
@@ -160,9 +160,6 @@ const styles = StyleSheet.create({
   },
   gallery: {
     flex: 1,
-  },
-  galleryContent: {
-    height: '100%',
   },
   zoomViewport: {
     width: '100%',

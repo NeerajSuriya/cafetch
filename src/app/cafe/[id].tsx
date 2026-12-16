@@ -40,6 +40,7 @@ export default function CafeDetailsScreen() {
   const theme = useTheme();
   const { width: windowWidth } = useWindowDimensions();
   const galleryWidth = Math.min(Math.max(windowWidth - 48, 1), MaxContentWidth - 48);
+  const galleryHeight = galleryWidth * (2 / 3);
   const [cafe, setCafe] = useState<DetailCafe | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<'not-found' | 'request' | null>(null);
@@ -148,7 +149,6 @@ export default function CafeDetailsScreen() {
                 <FlatList
                   data={photos}
                   style={StyleSheet.absoluteFill}
-                  contentContainerStyle={styles.galleryContent}
                   horizontal
                   pagingEnabled
                   initialNumToRender={1}
@@ -157,13 +157,14 @@ export default function CafeDetailsScreen() {
                   keyExtractor={(photo) => photo.id}
                   showsHorizontalScrollIndicator={false}
                   getItemLayout={(_data, index) => ({ length: galleryWidth, offset: galleryWidth * index, index })}
+                  onScroll={(event) => updatePhotoIndex(event, galleryWidth)}
                   onMomentumScrollEnd={(event) => updatePhotoIndex(event, galleryWidth)}
                   renderItem={({ item, index }) => (
                     <Pressable
                       accessibilityLabel={`Open photo ${index + 1} of ${photos.length} fullscreen`}
                       accessibilityRole="button"
                       onPress={() => setFullscreenVisible(true)}
-                      style={{ width: galleryWidth, height: '100%' }}>
+                      style={{ width: galleryWidth, height: galleryHeight }}>
                       <CafeImage
                         uri={item.thumbnailUrl ?? item.imageUrl}
                         contentFit="cover"
@@ -352,9 +353,6 @@ const styles = StyleSheet.create({
   heroArtwork: {
     aspectRatio: 3 / 2,
     overflow: 'hidden',
-  },
-  galleryContent: {
-    height: '100%',
   },
   heroImage: {
     bottom: 0,
