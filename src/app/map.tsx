@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import {
   Camera,
@@ -8,6 +8,7 @@ import {
   Map as MapLibreView,
   Marker,
   type CameraRef,
+  type ViewStateChangeEvent,
 } from '@maplibre/maplibre-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -23,12 +24,45 @@ import { useTheme } from '@/hooks/use-theme';
 const openFreeMapStyle = 'https://tiles.openfreemap.org/styles/liberty';
 const chennaiCenter: [number, number] = [80.2707, 13.0827];
 const chennaiZoom = 11;
+const mapPageSize = 100;
+const mapBoundsDebounceMs = 300;
+const initialChennaiBounds = {
+  minLatitude: 12.78,
+  maxLatitude: 13.39,
+  minLongitude: 79.95,
+  maxLongitude: 80.58,
+};
+
+type MapBounds = typeof initialChennaiBounds;
+
+function normalizeBounds(event: ViewStateChangeEvent): MapBounds {
+  const [west, south, east, north] = event.bounds;
+  return {
+    minLatitude: Number(south.toFixed(4)),
+    maxLatitude: Number(north.toFixed(4)),
+    minLongitude: Number(west.toFixed(4)),
+    maxLongitude: Number(east.toFixed(4)),
+  };
+}
 
 export default function MapScreen() {
   const theme = useTheme();
   const cameraRef = useRef<CameraRef>(null);
+  const boundsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [mapBounds, setMapBounds] = useState<MapBounds>(initialChennaiBounds);
   const { filters, setFilters } = useCafeFilters();
-  const { cafes, isLoading, isRefreshing, hasError, refresh } = useCatalogue();
+  const { cafes, isLoading, isRefreshing, hasError, refresh } = useCatalogue({
+    city: 'Chennai',
+    pageSize: mapPageSize,
+    ...mapBounds,
+  });
+  const queueMapBounds = useCallback((nextBounds: MapBounds) => {
+    if (boundsTimerRef.current) clearTimeout(boundsTimerRef.current);
+    boundsTimerRef.current = setTimeout(() => {
+      setMapBounds(nextBounds);
+      boundsTimerRef.current = null;
+    }, mapBoundsDebounceMs);
+  }, []);
   const { location, state: locationState, requestLocation } = useCafeLocation();
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
   const [showUserLocation, setShowUserLocation] = useState(false);
@@ -59,6 +93,10 @@ export default function MapScreen() {
   );
   const missingCoordinateCount = visibleCafes.length - mappableCafes.length;
   const activeFilterCount = countActiveDiscoverFilters(filters);
+
+  useEffect(() => () => {
+    if (boundsTimerRef.current) clearTimeout(boundsTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (location && showUserLocation) {
@@ -97,6 +135,7 @@ export default function MapScreen() {
         mapStyle={openFreeMapStyle}
         attribution
         logo
+        onRegionDidChange={(event) => queueMapBounds(normalizeBounds(event.nativeEvent))}
         style={StyleSheet.absoluteFill}>
         <Camera initialViewState={{ center: chennaiCenter, zoom: chennaiZoom }} ref={cameraRef} />
         <GeoJSONSource id="cafe-labels" data={cafeLabelData}>

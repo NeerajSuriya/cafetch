@@ -12,6 +12,8 @@
     "migrate": "node --env-file-if-exists=.env --import tsx src/migrate.ts",
     "migrate:compiled": "node --env-file-if-exists=.env dist/migrate.js",
     "manifest:chennai": "node --env-file-if-exists=.env --import tsx src/indiarestros/manifest-cli.ts",
+    "import:dry-run": "node --env-file-if-exists=.env --import tsx src/indiarestros/manifest-cli.ts",
+    "import:private-batches": "node --env-file-if-exists=.env --import tsx src/indiarestros/batch-importer.ts",
     "publish:photo-review": "node --env-file-if-exists=.env --import tsx src/indiarestros/publish-cli.ts",
     "admin:hash": "node --import tsx src/admin-password.ts",
     "test": "node --test --import tsx test/*.test.ts test/indiarestros/*.test.ts",
@@ -20,7 +22,8 @@
   },
   "dependencies": {
     "fastify": "^5.12.8",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -6,6 +6,8 @@ import { mapRestaurantToBranch } from '../../src/indiarestros/mapper';
 import { createMockClient } from './fixtures';
 import { fixtureListResponse, fixtureRestaurantDetail, fixtureOvernightHours, fixtureNoHours, fixtureMinimalData } from './fixtures';
 
+const validPhoto = async () => ({ valid: true });
+
 function createImportPool() {
   const state = {
     cafeId: null as string | null,
@@ -93,6 +95,7 @@ test('dryRunImport processes branches without database', async () => {
     maxBranches: 5,
     batchSize: 5,
     log: () => {},
+    photoValidator: validPhoto,
   });
 
   assert.equal(result.dryRun, true);
@@ -123,6 +126,7 @@ test('dryRunImport handles multiple pages', async () => {
     maxBranches: 2,
     batchSize: 1,
     log: () => {},
+    photoValidator: validPhoto,
   });
 
   assert.equal(result.branchesProcessed, 2);
@@ -141,6 +145,7 @@ test('dryRunImport handles overnight hours correctly', async () => {
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
+    photoValidator: validPhoto,
   });
 
   assert.ok(result.sampleBranch !== null);
@@ -161,6 +166,7 @@ test('dryRunImport handles missing hours', async () => {
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
+    photoValidator: validPhoto,
   });
 
   assert.equal(result.sampleBranch?.opening_hours, null);
@@ -178,6 +184,7 @@ test('dryRunImport handles minimal data with NULL values', async () => {
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
+    photoValidator: validPhoto,
   });
 
   assert.equal(result.sampleBranch?.rating_value, null);
@@ -205,6 +212,7 @@ test('dryRunImport collects errors for failed branches', async () => {
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
+    photoValidator: validPhoto,
   });
 
   assert.equal(result.errors.length, 1);
@@ -236,6 +244,7 @@ test('dryRunImport respects maxBranches limit', async () => {
     maxBranches: 3,
     batchSize: 5,
     log: () => {},
+    photoValidator: validPhoto,
   });
 
   assert.equal(result.branchesProcessed, 3);
@@ -265,6 +274,7 @@ test('unauthorized live imports stop before fetching or connecting to Neon', asy
     maxBranches: 1,
     dryRun: false,
     log: () => {},
+    photoValidator: validPhoto,
   });
 
   assert.equal(result.branchesProcessed, 0);
@@ -301,6 +311,7 @@ test('personal-development imports require explicit coordinate and photo approva
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
+    photoValidator: validPhoto,
   });
 
   assert.equal(result.errors.length, 0);
@@ -325,6 +336,7 @@ test('personal-development imports allow IndiaRestros coordinates without verifi
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
+    photoValidator: validPhoto,
   });
 
   assert.equal(result.branchesCreated, 1);
@@ -356,6 +368,7 @@ test('development personal imports auto-approve photos without a selection', asy
       maxBranches: 1,
       batchSize: 5,
       log: () => {},
+    photoValidator: validPhoto,
     });
 
     assert.equal(result.branchesCreated, 1);
@@ -389,6 +402,7 @@ test('production personal imports still require a reviewed photo selection', asy
       maxBranches: 1,
       batchSize: 5,
       log: () => {},
+    photoValidator: validPhoto,
     });
 
     assert.equal(result.branchesCreated, 0);
@@ -412,6 +426,7 @@ test('repeated dry-run imports produce consistent mapped data (UUID preservation
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
+    photoValidator: validPhoto,
   });
 
   const result2 = await dryRunImport({
@@ -419,6 +434,7 @@ test('repeated dry-run imports produce consistent mapped data (UUID preservation
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
+    photoValidator: validPhoto,
   });
 
   assert.equal(result1.sampleBranch?.catalog_source_location_id, result2.sampleBranch?.catalog_source_location_id);
@@ -459,6 +475,7 @@ test('approved repeated imports preserve branch and photo UUIDs without duplicat
     maxBranches: 1,
     batchSize: 5,
     log: () => {},
+    photoValidator: validPhoto,
   };
 
   const first = await runImport(options);

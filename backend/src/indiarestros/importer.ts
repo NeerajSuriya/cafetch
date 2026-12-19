@@ -12,6 +12,11 @@ import {
   MappedPhoto,
 } from './mapper';
 import { getCandidateRejectionReasons } from './manifest';
+import {
+  createPhotoValidator,
+  validatePhotoUrls,
+  type PhotoValidator,
+} from './photo-validation';
 
 export type ImportPolicy = 'personal-development' | 'public-release';
 
@@ -35,9 +40,21 @@ export interface ImportDatabasePool {
   connect(): Promise<ImportDatabaseClient>;
 }
 
+export type ManifestImportEntry = {
+  sourceId: string;
+  branch: MappedCafeBranch;
+  photos: MappedPhoto[];
+};
+
 export interface ImporterOptions {
   client?: IndiaRestrosClientLike;
   pool?: ImportDatabasePool;
+  /** Use a prevalidated manifest instead of fetching and validating source photos again. */
+  manifestEntries?: readonly ManifestImportEntry[];
+  /** Approve every prevalidated manifest photo for the private-development app. */
+  approveAllPhotos?: boolean;
+  /** Join an outer batch transaction; the caller owns BEGIN/COMMIT/ROLLBACK. */
+  transactionClient?: ImportDatabaseClient;
   dryRun?: boolean;
   policy?: ImportPolicy;
   /** Required only for public-release imports. */
@@ -45,6 +62,7 @@ export interface ImporterOptions {
   sourceLocationIds?: ReadonlySet<string>;
   approvedPhotoSelections?: ReadonlyMap<string, string>;
   coordinateVerifications?: ReadonlyMap<string, CoordinateVerification>;
+  photoValidator?: PhotoValidator;
   /** List offset to process, useful for bounded catalogue expansion batches. */
   startOffset?: number;
   batchSize?: number;
@@ -74,12 +92,16 @@ const CAFE_KIND = 'cafe';
 export class IndiaRestrosImporter {
   private readonly client: IndiaRestrosClientLike;
   private readonly pool: ImportDatabasePool | undefined;
+  private readonly manifestEntries: readonly ManifestImportEntry[] | undefined;
+  private readonly approveAllPhotos: boolean;
+  private readonly transactionClient: ImportDatabaseClient | undefined;
   private readonly dryRun: boolean;
   private readonly policy: ImportPolicy;
   private readonly licenseApproved: boolean;
   private readonly sourceLocationIds: ReadonlySet<string> | undefined;
   private readonly approvedPhotoSelections: ReadonlyMap<string, string>;
   private readonly coordinateVerifications: ReadonlyMap<string, CoordinateVerification>;
+  private readonly photoValidator: PhotoValidator;
   private readonly autoApproveDevelopmentPhotos: boolean;
   private readonly startOffset: number;
   private readonly batchSize: number;
@@ -89,6 +111,9 @@ export class IndiaRestrosImporter {
   constructor(options: ImporterOptions = {}) {
     this.client = options.client ?? createIndiaRestrosClient();
     this.pool = options.pool;
+    this.manifestEntries = options.manifestEntries;
+    this.approveAllPhotos = options.approveAllPhotos ?? false;
+    this.transactionClient = options.transactionClient;
     this.dryRun = options.dryRun ?? false;
     this.policy = options.policy ?? (process.env.INDIARESTROS_IMPORT_POLICY as ImportPolicy | undefined) ?? 'public-release';
     if (this.policy !== 'personal-development' && this.policy !== 'public-release') {
@@ -98,6 +123,7 @@ export class IndiaRestrosImporter {
     this.sourceLocationIds = options.sourceLocationIds;
     this.approvedPhotoSelections = options.approvedPhotoSelections ?? new Map();
     this.coordinateVerifications = options.coordinateVerifications ?? new Map();
+    this.photoValidator = options.photoValidator ?? createPhotoValidator();
     this.autoApproveDevelopmentPhotos = (process.env.NODE_ENV ?? 'development') === 'development' && this.policy === 'personal-development';
     this.startOffset = options.startOffset ?? 0;
     if (!Number.isSafeInteger(this.startOffset) || this.startOffset < 0) {
@@ -132,6 +158,24 @@ export class IndiaRestrosImporter {
 
     if (!this.dryRun && this.policy === 'personal-development') {
       this.log('Personal-development import: source URLs are retained and public-release rights are not asserted.');
+    }
+
+    if (this.manifestEntries) {
+      for (const entry of this.manifestEntries.slice(0, this.maxBranches)) {
+        if (this.sourceLocationIds && !this.sourceLocationIds.has(entry.sourceId)) continue;
+        try {
+          await this.processManifestEntry(entry, result);
+        } catch (error) {
+          const msg = `Failed to process ${entry.branch.cafe_name} (${entry.sourceId}): ${error}`;
+          this.log(msg);
+          result.errors.push(msg);
+        }
+        result.branchesProcessed++;
+      }
+      this.log(
+        `Import complete: ${result.branchesCreated} created, ${result.branchesUpdated} updated, ${result.branchesSkipped} skipped, ${result.photosProcessed} photos, ${result.errors.length} errors`
+      );
+      return result;
     }
 
     let offset = this.startOffset;
@@ -186,12 +230,40 @@ export class IndiaRestrosImporter {
     return result;
   }
 
-  private async processBranch(
-    detail: IndiaRestrosRestaurantDetail,
+  private async processManifestEntry(
+    entry: ManifestImportEntry,
     result: ImportResult
   ): Promise<void> {
-    const rejectionReasons = getCandidateRejectionReasons(detail);
-    const coordinateVerification = this.coordinateVerifications.get(detail.id);
+    const approvedAt = new Date().toISOString();
+    const photos = entry.photos.map((photo) => ({
+      ...photo,
+      approval_status: 'approved' as const,
+      is_usable: true,
+      is_primary: false,
+      approved_at: approvedAt,
+      approval_notes: 'Approved for private personal-use development; source URL retained.',
+    }));
+    await this.processBranch(
+      null,
+      result,
+      { ...entry.branch, publication_policy: this.policy },
+      photos,
+    );
+  }
+
+  private async processBranch(
+    detail: IndiaRestrosRestaurantDetail | null,
+    result: ImportResult,
+    mappedBranchOverride?: MappedCafeBranch,
+    mappedPhotosOverride?: MappedPhoto[],
+  ): Promise<void> {
+    const validPhotoUrls = mappedPhotosOverride
+      ? new Set<string>()
+      : await validatePhotoUrls(detail?.photos ?? [], this.photoValidator);
+    const rejectionReasons = mappedPhotosOverride
+      ? []
+      : getCandidateRejectionReasons(detail!, validPhotoUrls);
+    const coordinateVerification = detail ? this.coordinateVerifications.get(detail.id) : undefined;
     const hasValidCoordinateVerification = Boolean(
       coordinateVerification &&
       coordinateVerification.scope === 'venue' &&
@@ -202,14 +274,17 @@ export class IndiaRestrosImporter {
       coordinateVerification.longitude >= -180 &&
       coordinateVerification.longitude <= 180
     );
-    const selectedPhotoId = this.approvedPhotoSelections.get(detail.id);
+    const sourceId = detail?.id ?? mappedBranchOverride?.catalog_source_location_id;
+    const sourceName = detail?.name ?? mappedBranchOverride?.cafe_name ?? sourceId ?? 'unknown';
+    const selectedPhotoId = sourceId ? this.approvedPhotoSelections.get(sourceId) : undefined;
     if (rejectionReasons.length > 0) {
       result.branchesSkipped++;
-      result.rejectedBranches.push({ id: detail.id, name: detail.name, reasons: rejectionReasons });
-      this.log(`Skipping ${detail.name} (${detail.id}): ${rejectionReasons.join('; ')}`);
+      result.rejectedBranches.push({ id: sourceId ?? 'unknown', name: sourceName, reasons: rejectionReasons });
+      this.log(`Skipping ${sourceName} (${sourceId ?? 'unknown'}): ${rejectionReasons.join('; ')}`);
       return;
     }
     if (
+      detail &&
       this.sourceLocationIds &&
       this.policy === 'public-release' &&
       !hasValidCoordinateVerification
@@ -223,18 +298,23 @@ export class IndiaRestrosImporter {
       this.log(`Skipping ${detail.name} (${detail.id}): independent venue coordinate verification is required for public release`);
       return;
     }
-    if (this.sourceLocationIds && !selectedPhotoId && !this.autoApproveDevelopmentPhotos) {
+    if (
+      this.sourceLocationIds &&
+      !selectedPhotoId &&
+      !this.autoApproveDevelopmentPhotos &&
+      !this.approveAllPhotos
+    ) {
       result.branchesSkipped++;
       result.rejectedBranches.push({
-        id: detail.id,
-        name: detail.name,
+        id: sourceId ?? 'unknown',
+        name: sourceName,
         reasons: ['approved photo selection is required'],
       });
-      this.log(`Skipping ${detail.name} (${detail.id}): approved photo selection is required`);
+      this.log(`Skipping ${sourceName} (${sourceId ?? 'unknown'}): approved photo selection is required`);
       return;
     }
 
-    const mappedBranch = mapRestaurantToBranch(detail);
+    const mappedBranch = mappedBranchOverride ?? mapRestaurantToBranch(detail!);
     mappedBranch.publication_policy = this.policy;
     if (hasValidCoordinateVerification && coordinateVerification) {
       mappedBranch.latitude = coordinateVerification.latitude;
@@ -245,20 +325,28 @@ export class IndiaRestrosImporter {
     const approvalNotes = this.policy === 'personal-development'
       ? 'Approved for private personal-use development only; public-release rights require a separate review.'
       : 'Approved for public release after documented licensing approval.';
-    const mappedPhotos = mapPhotos(detail).map((photo) => {
-      const isSelected = Boolean(selectedPhotoId && photo.source_photo_id === selectedPhotoId);
-      const canApproveSelectedPhoto = isSelected && (this.policy === 'personal-development' || this.licenseApproved);
-      if (!canApproveSelectedPhoto && !this.autoApproveDevelopmentPhotos) return photo;
-      return {
-        ...photo,
-        approval_status: 'approved' as const,
-        is_usable: true,
-        // Development imports approve every photo but never choose or replace a cover.
-        is_primary: this.autoApproveDevelopmentPhotos ? false : isSelected,
-        approved_at: new Date().toISOString(),
-        approval_notes: this.autoApproveDevelopmentPhotos ? null : approvalNotes,
-      };
-    });
+    const validPhotoIds = new Set(
+      (detail?.photos ?? [])
+        .filter((photo) => validPhotoUrls.has(photo.url))
+        .map((photo) => photo.url.split('/').pop())
+        .filter((id): id is string => Boolean(id))
+    );
+    const mappedPhotos = mappedPhotosOverride ?? mapPhotos(detail!)
+      .filter((photo) => photo.source_photo_id && validPhotoIds.has(photo.source_photo_id))
+      .map((photo) => {
+        const isSelected = Boolean(selectedPhotoId && photo.source_photo_id === selectedPhotoId);
+        const canApproveSelectedPhoto = isSelected && (this.policy === 'personal-development' || this.licenseApproved);
+        if (!canApproveSelectedPhoto && !this.autoApproveDevelopmentPhotos) return photo;
+        return {
+          ...photo,
+          approval_status: 'approved' as const,
+          is_usable: true,
+          // Development imports approve every photo but never choose or replace a cover.
+          is_primary: this.autoApproveDevelopmentPhotos ? false : isSelected,
+          approved_at: new Date().toISOString(),
+          approval_notes: this.autoApproveDevelopmentPhotos ? null : approvalNotes,
+        };
+      });
     mappedBranch.status = this.sourceLocationIds ? 'published' : mappedBranch.status;
 
     if (this.dryRun) {
@@ -270,19 +358,20 @@ export class IndiaRestrosImporter {
       return;
     }
 
-    if (!this.pool) {
+    if (!this.pool && !this.transactionClient) {
       throw new Error('Database pool required for non-dry-run mode');
     }
 
-    const client = await this.pool.connect();
+    const client = this.transactionClient ?? await this.pool!.connect();
+    const ownsTransaction = !this.transactionClient;
     try {
-      await client.query('BEGIN');
+      if (ownsTransaction) await client.query('BEGIN');
 
       const existingCafe = await client.query<{ id: string }>(
         `SELECT id FROM cafes WHERE id IN (
           SELECT cafe_id FROM cafe_branches WHERE catalog_source_name = 'indiarestros' AND catalog_source_location_id = $1
         )`,
-        [detail.id]
+        [sourceId]
       );
 
       let cafeId: string;
@@ -301,7 +390,7 @@ export class IndiaRestrosImporter {
 
       const existingBranch = await client.query<{ id: string }>(
         `SELECT id FROM cafe_branches WHERE catalog_source_name = 'indiarestros' AND catalog_source_location_id = $1`,
-        [detail.id]
+        [sourceId]
       );
 
       const existingBranchRow = existingBranch.rows[0];
@@ -421,7 +510,7 @@ export class IndiaRestrosImporter {
       }
 
       for (const photo of mappedPhotos) {
-        const sourcePhotoId = photo.source_photo_id ?? null;
+        let sourcePhotoId = photo.source_photo_id ?? null;
         const existingPhoto = await client.query<{ id: string; cafe_branch_id: string }>(
           `SELECT id, cafe_branch_id FROM cafe_photos
            WHERE source_name = $1
@@ -433,12 +522,13 @@ export class IndiaRestrosImporter {
 
         const existing = existingPhoto.rows[0];
         if (existing && existing.cafe_branch_id !== branchId) {
-          throw new Error(
-            `Photo ${photo.source_name}/${sourcePhotoId ?? photo.source_url} is already linked to another branch`
-          );
+          // The legacy global index cannot store the same source photo ID on two
+          // branches. Keep the original image/source URL on both branches and
+          // leave only the colliding metadata ID null for the second row.
+          sourcePhotoId = null;
         }
 
-        if (existing) {
+        if (existing && existing.cafe_branch_id === branchId) {
           // Preserve the photo UUID and any editorial approval on repeat imports.
           await client.query(
             `UPDATE cafe_photos SET
@@ -505,12 +595,12 @@ export class IndiaRestrosImporter {
       }
 
       result.photosProcessed += mappedPhotos.length;
-      await client.query('COMMIT');
+      if (ownsTransaction) await client.query('COMMIT');
     } catch (error) {
-      await client.query('ROLLBACK');
+      if (ownsTransaction) await client.query('ROLLBACK');
       throw error;
     } finally {
-      client.release();
+      if (ownsTransaction) client.release();
     }
   }
 }

@@ -62,6 +62,8 @@ export type ListCafesResponse = {
     pageSize: number;
     total: string;
     totalPages: string;
+    hasPrevious?: boolean;
+    hasNext?: boolean;
   };
 };
 
@@ -84,9 +86,22 @@ export type ListCafesParameters = {
   pageSize?: number;
   city?: string;
   area?: string;
+  q?: string;
   minRating?: number;
   priceLevel?: 1 | 2 | 3 | 4;
+  maxPriceLevel?: 1 | 2 | 3 | 4;
   parking?: boolean;
+  tags?: string;
+  openNow?: boolean;
+  maxDistanceKm?: number;
+  latitude?: number;
+  longitude?: number;
+  sortBy?: 'recommended' | 'nearest' | 'highest-rated' | 'budget-low' | 'budget-high';
+  ids?: string;
+  minLatitude?: number;
+  maxLatitude?: number;
+  minLongitude?: number;
+  maxLongitude?: number;
 };
 
 type QueryParameters = Record<string, string | number | boolean | undefined>;
@@ -166,6 +181,7 @@ const requestTimeoutMs = 15_000;
 const requestRetryCount = 2;
 const requestRetryDelayMs = 1_000;
 const responseCacheTtlMs = 30_000;
+const responseCacheLimit = 6;
 const responseCache = new Map<string, { expiresAt: number; value: unknown }>();
 const pendingRequests = new Map<string, Promise<unknown>>();
 
@@ -264,8 +280,11 @@ async function get<T>(path: string, query?: QueryParameters, cacheTtlMs = 0): Pr
   const cached = responseCache.get(url);
 
   if (cacheTtlMs > 0 && cached && cached.expiresAt > now) {
+    responseCache.delete(url);
+    responseCache.set(url, cached);
     return cached.value as T;
   }
+  if (cached) responseCache.delete(url);
 
   const pending = pendingRequests.get(url);
   if (pending) {
@@ -303,7 +322,13 @@ async function get<T>(path: string, query?: QueryParameters, cacheTtlMs = 0): Pr
   try {
     const value = await request;
     if (cacheTtlMs > 0) {
+      responseCache.delete(url);
       responseCache.set(url, { expiresAt: Date.now() + cacheTtlMs, value });
+      while (responseCache.size > responseCacheLimit) {
+        const oldest = responseCache.keys().next().value;
+        if (oldest === undefined) break;
+        responseCache.delete(oldest);
+      }
     }
     return value;
   } catch (error) {

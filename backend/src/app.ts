@@ -11,9 +11,23 @@ type ListQuery = {
   pageSize?: unknown;
   city?: unknown;
   area?: unknown;
+  q?: unknown;
+  search?: unknown;
   minRating?: unknown;
   priceLevel?: unknown;
+  maxPriceLevel?: unknown;
   parking?: unknown;
+  tags?: unknown;
+  openNow?: unknown;
+  maxDistanceKm?: unknown;
+  latitude?: unknown;
+  longitude?: unknown;
+  sortBy?: unknown;
+  ids?: unknown;
+  minLatitude?: unknown;
+  maxLatitude?: unknown;
+  minLongitude?: unknown;
+  maxLongitude?: unknown;
 };
 
 type PhotoSummary = {
@@ -73,6 +87,9 @@ type ListResultRow = QueryResultRow & {
 class RequestValidationError extends Error {}
 
 const maxPageSize = 100;
+const defaultPageSize = 30;
+const sortOptions = ['recommended', 'nearest', 'highest-rated', 'budget-low', 'budget-high'] as const;
+type SortOption = (typeof sortOptions)[number];
 
 const branchSelect = `
   SELECT
@@ -186,6 +203,47 @@ function parseMinimumRating(value: unknown): number | undefined {
   }
 
   return parsed;
+}
+
+function parseOptionalNumber(value: unknown, name: string, minimum: number, maximum: number): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new RequestValidationError(`${name} must be a number between ${minimum} and ${maximum}.`);
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < minimum || parsed > maximum) {
+    throw new RequestValidationError(`${name} must be a number between ${minimum} and ${maximum}.`);
+  }
+  return parsed;
+}
+
+function parseTags(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') throw new RequestValidationError('tags must be a comma-separated list.');
+  const tags = [...new Set(value.split(',').map((tag) => tag.trim()).filter(Boolean))];
+  if (tags.length === 0) throw new RequestValidationError('tags must be a comma-separated list.');
+  if (tags.some((tag) => !/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(tag))) {
+    throw new RequestValidationError('tags must contain valid tag slugs.');
+  }
+  return tags;
+}
+
+function parseSort(value: unknown): SortOption {
+  if (value === undefined) return 'recommended';
+  if (typeof value !== 'string' || !(sortOptions as readonly string[]).includes(value)) {
+    throw new RequestValidationError(`sortBy must be one of ${sortOptions.join(', ')}.`);
+  }
+  return value as SortOption;
+}
+
+function parseIds(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') throw new RequestValidationError('ids must be a comma-separated list of café branch ids.');
+  const ids = [...new Set(value.split(',').map((id) => id.trim()).filter(Boolean))];
+  if (ids.length > 500 || ids.some((id) => !isUuid(id))) {
+    throw new RequestValidationError('ids must contain at most 500 valid café branch ids.');
+  }
+  return ids;
 }
 
 function parsePriceLevel(value: unknown): number | undefined {
@@ -310,18 +368,44 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
     let pageSize: number;
     let city: string | undefined;
     let area: string | undefined;
+    let query: string | undefined;
     let minRating: number | undefined;
     let priceLevel: number | undefined;
+    let maxPriceLevel: number | undefined;
     let parking: boolean | undefined;
+    let tags: string[] | undefined;
+    let openNow: boolean | undefined;
+    let maxDistanceKm: number | undefined;
+    let latitude: number | undefined;
+    let longitude: number | undefined;
+    let sortBy: SortOption;
+    let ids: string[] | undefined;
+    let minLatitude: number | undefined;
+    let maxLatitude: number | undefined;
+    let minLongitude: number | undefined;
+    let maxLongitude: number | undefined;
 
     try {
       page = parsePositiveInteger(request.query.page, 'page', 1);
-      pageSize = parsePositiveInteger(request.query.pageSize, 'pageSize', 20);
+      pageSize = parsePositiveInteger(request.query.pageSize, 'pageSize', defaultPageSize);
       city = parseOptionalText(request.query.city, 'city');
       area = parseOptionalText(request.query.area, 'area');
+      query = parseOptionalText(request.query.q ?? request.query.search, 'q');
       minRating = parseMinimumRating(request.query.minRating);
       priceLevel = parsePriceLevel(request.query.priceLevel);
+      maxPriceLevel = parsePriceLevel(request.query.maxPriceLevel);
       parking = parseParking(request.query.parking);
+      tags = parseTags(request.query.tags);
+      openNow = parseParking(request.query.openNow);
+      maxDistanceKm = parseOptionalNumber(request.query.maxDistanceKm, 'maxDistanceKm', 0, 1000);
+      latitude = parseOptionalNumber(request.query.latitude, 'latitude', -90, 90);
+      longitude = parseOptionalNumber(request.query.longitude, 'longitude', -180, 180);
+      sortBy = parseSort(request.query.sortBy);
+      ids = parseIds(request.query.ids);
+      minLatitude = parseOptionalNumber(request.query.minLatitude, 'minLatitude', -90, 90);
+      maxLatitude = parseOptionalNumber(request.query.maxLatitude, 'maxLatitude', -90, 90);
+      minLongitude = parseOptionalNumber(request.query.minLongitude, 'minLongitude', -180, 180);
+      maxLongitude = parseOptionalNumber(request.query.maxLongitude, 'maxLongitude', -180, 180);
     } catch (error) {
       return requestError(
         reply,
@@ -332,18 +416,56 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
     if (pageSize > maxPageSize) {
       return requestError(reply, `pageSize must not exceed ${maxPageSize}.`);
     }
+    if ((latitude === undefined) !== (longitude === undefined)) {
+      return requestError(reply, 'latitude and longitude must be provided together.');
+    }
+    if ((maxDistanceKm !== undefined || sortBy === 'nearest') && latitude === undefined) {
+      return requestError(reply, 'latitude and longitude are required for distance filtering or sorting.');
+    }
+    const bounds = [minLatitude, maxLatitude, minLongitude, maxLongitude];
+    if (bounds.some((value) => value !== undefined) && bounds.some((value) => value === undefined)) {
+      return requestError(reply, 'all four map bounds are required together.');
+    }
+    if (minLatitude !== undefined && maxLatitude !== undefined && minLatitude > maxLatitude) {
+      return requestError(reply, 'minLatitude must not exceed maxLatitude.');
+    }
+    if (minLongitude !== undefined && maxLongitude !== undefined && minLongitude > maxLongitude) {
+      return requestError(reply, 'minLongitude must not exceed maxLongitude.');
+    }
 
     const conditions = ["cafe_branches.status = 'published'"];
-    const values: Array<string | number | boolean> = [];
+    const values: Array<string | number | boolean | string[]> = [];
 
     if (city !== undefined) {
       values.push(city);
       conditions.push(`cafe_branches.city = $${values.length}`);
     }
 
+    if (ids !== undefined) {
+      values.push(ids);
+      conditions.push(`cafe_branches.id = ANY($${values.length}::uuid[])`);
+    }
+
+    if (minLatitude !== undefined && maxLatitude !== undefined && minLongitude !== undefined && maxLongitude !== undefined) {
+      values.push(minLatitude, maxLatitude, minLongitude, maxLongitude);
+      conditions.push(`cafe_branches.latitude BETWEEN $${values.length - 3} AND $${values.length - 2}`);
+      conditions.push(`cafe_branches.longitude BETWEEN $${values.length - 1} AND $${values.length}`);
+    }
+
     if (area !== undefined) {
       values.push(area);
       conditions.push(`cafe_branches.area = $${values.length}`);
+    }
+
+    if (query !== undefined) {
+      values.push(`%${query}%`);
+      conditions.push(`(
+        cafes.name ILIKE $${values.length}
+        OR cafe_branches.branch_name ILIKE $${values.length}
+        OR cafe_branches.address ILIKE $${values.length}
+        OR cafe_branches.area ILIKE $${values.length}
+        OR cafe_branches.city ILIKE $${values.length}
+      )`);
     }
 
     if (minRating !== undefined) {
@@ -356,9 +478,66 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
       conditions.push(`cafe_branches.price_level = $${values.length}`);
     }
 
+    if (maxPriceLevel !== undefined) {
+      values.push(maxPriceLevel);
+      conditions.push(`cafe_branches.price_level <= $${values.length}`);
+    }
+
     if (parking !== undefined) {
       values.push(parking);
       conditions.push(`cafe_branches.parking_available = $${values.length}`);
+    }
+
+    if (tags !== undefined) {
+      values.push(tags);
+      conditions.push(`cafe_branches.id IN (
+        SELECT cafe_branch_tags.cafe_branch_id
+        FROM cafe_branch_tags
+        INNER JOIN editorial_tags ON editorial_tags.id = cafe_branch_tags.editorial_tag_id
+        WHERE editorial_tags.slug = ANY($${values.length}::text[])
+        GROUP BY cafe_branch_tags.cafe_branch_id
+        HAVING count(DISTINCT editorial_tags.slug) = ${tags.length}
+      )`);
+    }
+
+    if (openNow === true) {
+      conditions.push(`(
+        EXISTS (
+          SELECT 1
+          FROM jsonb_array_elements(
+            COALESCE(cafe_branches.opening_hours->'days'->lower(to_char(now() AT TIME ZONE 'Asia/Kolkata', 'FMDay'))->'periods', '[]'::jsonb)
+          ) AS period
+          WHERE ((period->>'closesNextDay')::boolean = FALSE
+            AND (now() AT TIME ZONE 'Asia/Kolkata')::time >= (period->>'opens')::time
+            AND (now() AT TIME ZONE 'Asia/Kolkata')::time < (period->>'closes')::time)
+             OR ((period->>'closesNextDay')::boolean = TRUE
+            AND (now() AT TIME ZONE 'Asia/Kolkata')::time >= (period->>'opens')::time)
+        )
+        OR EXISTS (
+          SELECT 1
+          FROM jsonb_array_elements(
+            COALESCE(cafe_branches.opening_hours->'days'->lower(to_char((now() AT TIME ZONE 'Asia/Kolkata') - interval '1 day', 'FMDay'))->'periods', '[]'::jsonb)
+          ) AS period
+          WHERE (period->>'closesNextDay')::boolean = TRUE
+            AND (now() AT TIME ZONE 'Asia/Kolkata')::time < (period->>'closes')::time
+        )
+      )`);
+    }
+
+    const distanceExpression = latitude === undefined
+      ? null
+      : `(6371 * 2 * asin(sqrt(
+          sin(radians(cafe_branches.latitude - $${values.length + 1}) / 2)^2
+          + cos(radians($${values.length + 1})) * cos(radians(cafe_branches.latitude))
+          * sin(radians(cafe_branches.longitude - $${values.length + 2}) / 2)^2
+        )))`;
+
+    if (latitude !== undefined && longitude !== undefined) {
+      values.push(latitude, longitude);
+      if (maxDistanceKm !== undefined) {
+        values.push(maxDistanceKm);
+        conditions.push(`${distanceExpression} <= $${values.length}`);
+      }
     }
 
     const where = conditions.join(' AND ');
@@ -368,19 +547,29 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
       return requestError(reply, 'page is too large for pageSize.');
     }
 
+    const orderBy = sortBy === 'nearest' && distanceExpression
+      ? `${distanceExpression} ASC NULLS LAST, cafe_name ASC, id ASC`
+      : sortBy === 'highest-rated'
+        ? 'rating_value DESC NULLS LAST, cafe_name ASC, id ASC'
+        : sortBy === 'budget-low'
+          ? 'price_level ASC NULLS LAST, cafe_name ASC, id ASC'
+          : sortBy === 'budget-high'
+            ? 'price_level DESC NULLS LAST, cafe_name ASC, id ASC'
+            : `md5(id::text || ':' || to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD')) ASC, cafe_name ASC, id ASC`;
+
     const result = await database().query<ListResultRow>(
       `WITH filtered_cafes AS (
          ${branchSelect} WHERE ${where}
        ), paged_cafes AS (
          SELECT *
          FROM filtered_cafes
-         ORDER BY featured DESC, cafe_name ASC, id ASC
+         ORDER BY ${orderBy.replaceAll('cafe_branches.', '')}
          LIMIT $${values.length + 1} OFFSET $${values.length + 2}
        )
        SELECT
          (SELECT count(*) FROM filtered_cafes) AS total,
          COALESCE(
-           jsonb_agg(to_jsonb(paged_cafes) ORDER BY featured DESC, cafe_name ASC, id ASC),
+           jsonb_agg(to_jsonb(paged_cafes) ORDER BY ${orderBy.replaceAll('cafe_branches.', '')}),
            '[]'::jsonb
          ) AS cafes
        FROM paged_cafes`,
@@ -388,6 +577,7 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
     );
     const list = result.rows[0];
     const total = BigInt(list?.total ?? '0');
+    const totalPages = (total + BigInt(pageSize) - 1n) / BigInt(pageSize);
 
     return {
       data: (list?.cafes ?? []).map(toCafeBranch),
@@ -395,7 +585,9 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
         page,
         pageSize,
         total: total.toString(),
-        totalPages: ((total + BigInt(pageSize) - 1n) / BigInt(pageSize)).toString(),
+        totalPages: totalPages.toString(),
+        hasPrevious: page > 1,
+        hasNext: BigInt(page) < totalPages,
       },
     };
   });

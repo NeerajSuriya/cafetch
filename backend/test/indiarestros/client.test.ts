@@ -151,6 +151,39 @@ test('IndiaRestrosClient retries on network error', async () => {
   global.fetch = originalFetch;
 });
 
+test('IndiaRestrosClient records request usage and rate-limit headers', async () => {
+  global.fetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: new Headers({
+      'Content-Type': 'application/json',
+      'RateLimit-Policy': '120;w=60',
+      'X-RateLimit-Limit': '120',
+      'X-RateLimit-Remaining': '119',
+      'X-RateLimit-Reset': '60',
+    }),
+    json: async () => fixtureListResponse,
+  }) as Response;
+
+  const client = new IndiaRestrosClient({ maxRetries: 0 });
+  await client.searchRestaurants({ city: 'chennai', kind: 'cafe', limit: 10 });
+  assert.deepEqual(client.getUsageSnapshot(), {
+    logicalRequests: 1,
+    requestCount: 1,
+    retryCount: 0,
+    rateLimitResponses: 0,
+    operations: { searchRestaurants: 1 },
+    observedHeaders: {
+      'ratelimit-policy': '120;w=60',
+      'x-ratelimit-limit': '120',
+      'x-ratelimit-remaining': '119',
+      'x-ratelimit-reset': '60',
+    },
+  });
+
+  global.fetch = originalFetch;
+});
+
 test('IndiaRestrosClient lists places', async () => {
   const mockPlaces = {
     results: [

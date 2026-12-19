@@ -85,9 +85,16 @@ test('lists published branches with a consistent pagination envelope', async () 
           tags: [{ id: '55555555-5555-4555-8555-555555555555', slug: 'cozy', label: 'Cozy' }],
         },
       ],
-      pagination: { page: 1, pageSize: 20, total: '1', totalPages: '1' },
+      pagination: {
+        page: 1,
+        pageSize: 30,
+        total: '1',
+        totalPages: '1',
+        hasPrevious: false,
+        hasNext: false,
+      },
     });
-    assert.deepEqual(calls[0]?.values, [20, 0]);
+    assert.deepEqual(calls[0]?.values, [30, 0]);
     assert.match(calls[0]?.text ?? '', /cafe_branches\.status = 'published'/);
   } finally {
     await app.close();
@@ -107,6 +114,8 @@ test('serializes large PostgreSQL count values without narrowing them to integer
       pageSize: 20,
       total: '2147483648',
       totalPages: '107374183',
+      hasPrevious: false,
+      hasNext: true,
     });
   } finally {
     await app.close();
@@ -142,6 +151,75 @@ test('parameterizes list filters and rejects unsafe pagination inputs', async ()
       error: { code: 'invalid_request', message: 'page is too large for pageSize.' },
     });
     assert.equal(calls.length, 1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('applies global search, tag filters, sorting, and fixed default page size in SQL', async () => {
+  const { calls, database } = mockDatabase(() => [{ total: '31', cafes: [] }]);
+  const app = buildApp({ database, logger: false });
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/cafes?q=Anna%20Nagar&maxPriceLevel=2&tags=cozy,work-friendly&sortBy=highest-rated',
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(calls[0]?.values, ['%Anna Nagar%', 2, ['cozy', 'work-friendly'], 30, 0]);
+    assert.match(calls[0]?.text ?? '', /ILIKE \$1/);
+    assert.match(calls[0]?.text ?? '', /HAVING count\(DISTINCT editorial_tags\.slug\) = 2/);
+    assert.match(calls[0]?.text ?? '', /rating_value DESC NULLS LAST/);
+    assert.deepEqual(response.json().pagination, {
+      page: 1,
+      pageSize: 30,
+      total: '31',
+      totalPages: '2',
+      hasPrevious: false,
+      hasNext: true,
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test('bounds map queries and saved queries by branch ids before pagination', async () => {
+  const { calls, database } = mockDatabase(() => [{ total: '2', cafes: [] }]);
+  const app = buildApp({ database, logger: false });
+  const firstId = '11111111-1111-4111-8111-111111111111';
+  const secondId = '22222222-2222-4222-8222-222222222222';
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: `/v1/cafes?ids=${firstId},${secondId}&minLatitude=12.9&maxLatitude=13.2&minLongitude=80.1&maxLongitude=80.4&pageSize=100`,
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(calls[0]?.values, [[firstId, secondId], 12.9, 13.2, 80.1, 80.4, 100, 0]);
+    assert.match(calls[0]?.text ?? '', /cafe_branches\.id = ANY\(\$1::uuid\[\]\)/);
+    assert.match(calls[0]?.text ?? '', /cafe_branches\.latitude BETWEEN \$2 AND \$3/);
+    assert.match(calls[0]?.text ?? '', /cafe_branches\.longitude BETWEEN \$4 AND \$5/);
+    assert.match(calls[0]?.text ?? '', /md5\(id::text \|\| ':' \|\| to_char\(\(now\(\) AT TIME ZONE 'Asia\/Kolkata'\)/);
+  } finally {
+    await app.close();
+  }
+});
+
+test('rejects incomplete or reversed map bounds before querying the database', async () => {
+  const { calls, database } = mockDatabase(() => []);
+  const app = buildApp({ database, logger: false });
+
+  try {
+    for (const url of [
+      '/v1/cafes?minLatitude=12.9&maxLatitude=13.2',
+      '/v1/cafes?minLatitude=13.2&maxLatitude=12.9&minLongitude=80.1&maxLongitude=80.4',
+    ]) {
+      const response = await app.inject({ method: 'GET', url });
+      assert.equal(response.statusCode, 400);
+    }
+    assert.equal(calls.length, 0);
   } finally {
     await app.close();
   }

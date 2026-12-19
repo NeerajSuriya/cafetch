@@ -6,10 +6,16 @@ import {
   type MappedCafeBranch,
   type MappedPhoto,
 } from './mapper';
+import {
+  createPhotoValidator,
+  isStructurallyValidPhotoCandidate,
+  resolvePhotoUrl,
+  validatePhotoUrls,
+  type PhotoValidator,
+} from './photo-validation';
 
 const INDIARESTROS_SOURCE = 'indiarestros';
 const CHENNAI = 'chennai';
-const PHOTO_URL_BASE = 'https://indiarestros.com';
 const PRIORITY_TERMS = ['coffee', 'roast', 'roastery', 'brunch', 'bakery', 'dessert', 'continental'];
 
 export type ExistingBranchForReconciliation = {
@@ -55,7 +61,8 @@ export type PhotoFirstManifestEntry = {
   priorityReasons: string[];
   reconciliation: ManifestReconciliation;
   decision: 'eligible-for-review';
-  photoReview: 'required';
+  photoReview: 'passed';
+  usagePermission: 'unverified';
 };
 
 export type RejectedManifestEntry = {
@@ -73,6 +80,16 @@ export type PhotoFirstManifest = {
     returned: number;
   };
   deduplicatedCount: number;
+  duplicateCount: number;
+  existingMatchCount: number;
+  eligibleNewCount: number;
+  photoReviewRequired: number;
+  editorialReviewRequired: number;
+  usagePermissionReviewRequired: number;
+  estimatedApiRequests: number;
+  photoUrlsChecked: number;
+  photosAccepted: number;
+  photosRejected: number;
   candidates: PhotoFirstManifestEntry[];
   rejected: RejectedManifestEntry[];
 };
@@ -126,14 +143,10 @@ function addressOverlap(left: string, right: string): number {
   return shared / Math.min(leftTokens.size, rightTokens.size);
 }
 
-function photoUrl(value: string): string {
-  return new URL(value, PHOTO_URL_BASE).toString();
-}
-
-function hasUsableSourceMetadata(
+export function isValidPhotoCandidate(
   photo: NonNullable<IndiaRestrosRestaurantDetail['photos']>[number]
 ): boolean {
-  return Boolean(photo.url && photo.src && photo.src_url && photo.alt);
+  return isStructurallyValidPhotoCandidate(photo);
 }
 
 export function isVerifiedBranchCandidate(detail: IndiaRestrosRestaurantDetail): boolean {
@@ -151,7 +164,10 @@ export function isVerifiedBranchCandidate(detail: IndiaRestrosRestaurantDetail):
   );
 }
 
-export function getCandidateRejectionReasons(detail: IndiaRestrosRestaurantDetail): string[] {
+export function getCandidateRejectionReasons(
+  detail: IndiaRestrosRestaurantDetail,
+  validPhotoUrls?: ReadonlySet<string>
+): string[] {
   const reasons: string[] = [];
   const coordinatesAreConsistent = hasConsistentCoordinateRepresentations(detail);
   if (!coordinatesAreConsistent) {
@@ -161,9 +177,14 @@ export function getCandidateRejectionReasons(detail: IndiaRestrosRestaurantDetai
     reasons.push('branch identity or Chennai address/coordinates could not be verified');
   }
   const photos = detail.photos ?? [];
+  const validPhotos = validPhotoUrls
+    ? photos.filter((photo) => validPhotoUrls.has(photo.url))
+    : photos.filter(isValidPhotoCandidate);
   if (photos.length === 0) reasons.push('no photographs returned');
-  if (photos.length > 0 && !photos.some(hasUsableSourceMetadata)) {
-    reasons.push('photographs lack source and attribution metadata');
+  if (photos.length > 0 && validPhotos.length === 0) {
+    reasons.push(validPhotoUrls
+      ? 'photographs are inaccessible, not image content, undecodable, or structurally invalid'
+      : 'photographs are missing metadata, have invalid URLs, or look like placeholders');
   }
   return reasons;
 }
@@ -252,44 +273,71 @@ function mapSourceMetadata(detail: IndiaRestrosRestaurantDetail): PhotoFirstSour
   };
 }
 
-export function createPhotoFirstManifestEntry(
+export async function createPhotoFirstManifestEntry(
   detail: IndiaRestrosRestaurantDetail,
-  existing: ExistingBranchForReconciliation[] = []
-): PhotoFirstManifestEntry | RejectedManifestEntry {
-  const rejectionReasons = getCandidateRejectionReasons(detail);
+  existing: ExistingBranchForReconciliation[] = [],
+  photoValidator: PhotoValidator = createPhotoValidator()
+): Promise<PhotoFirstManifestEntry | RejectedManifestEntry> {
+  const validPhotoUrls = await validatePhotoUrls(detail.photos ?? [], photoValidator);
+  const rejectionReasons = getCandidateRejectionReasons(detail, validPhotoUrls);
   if (rejectionReasons.length > 0) {
     return { sourceId: detail.id, name: detail.name, reasons: rejectionReasons };
   }
 
   const priority = scorePhotoFirstCandidate(detail);
+  const validPhotoIds = new Set(
+    (detail.photos ?? [])
+      .filter((photo) => validPhotoUrls.has(photo.url))
+      .map((photo) => photo.url.split('/').pop())
+      .filter((id): id is string => Boolean(id))
+  );
   return {
     sourceId: detail.id,
     branch: mapRestaurantToBranch(detail),
     sourceMetadata: mapSourceMetadata(detail),
-    photos: mapPhotos(detail).map((photo, index) => ({
-      ...photo,
-      image_url: photoUrl(detail.photos?.[index]?.url ?? photo.image_url),
-      thumbnail_url: detail.photos?.[index]?.thumb ? photoUrl(detail.photos[index].thumb) : null,
-    })),
+    photos: mapPhotos(detail)
+      .filter((photo) => photo.source_photo_id && validPhotoIds.has(photo.source_photo_id))
+      .map((photo) => ({
+        ...photo,
+        image_url: resolvePhotoUrl(photo.image_url),
+        thumbnail_url: photo.thumbnail_url ? resolvePhotoUrl(photo.thumbnail_url) : null,
+      })),
     priorityScore: priority.score,
     priorityReasons: priority.reasons,
     reconciliation: reconcileExistingBranch(detail, existing),
     decision: 'eligible-for-review',
-    photoReview: 'required',
+    photoReview: 'passed',
+    usagePermission: 'unverified',
   };
 }
 
 export function deduplicateManifestEntries(
   entries: Array<PhotoFirstManifestEntry | RejectedManifestEntry>
 ): Array<PhotoFirstManifestEntry | RejectedManifestEntry> {
-  const selected = new Map<string, PhotoFirstManifestEntry | RejectedManifestEntry>();
+  const bySourceId = new Map<string, PhotoFirstManifestEntry | RejectedManifestEntry>();
 
   for (const entry of entries) {
+    const previous = bySourceId.get(entry.sourceId);
+    if (
+      !previous ||
+      ('branch' in entry && !('branch' in previous)) ||
+      ('branch' in entry && 'branch' in previous && entry.priorityScore > previous.priorityScore)
+    ) {
+      bySourceId.set(entry.sourceId, entry);
+    }
+  }
+
+  const selected = new Map<string, PhotoFirstManifestEntry | RejectedManifestEntry>();
+  for (const entry of bySourceId.values()) {
     const identity = 'branch' in entry
       ? `${normalizeIdentity(entry.branch.cafe_name)}|${normalizeIdentity(entry.branch.address)}`
       : `${normalizeIdentity(entry.name)}|${entry.sourceId}`;
     const previous = selected.get(identity);
-    if (!previous || ('branch' in entry && 'branch' in previous && entry.priorityScore > previous.priorityScore)) {
+    if (
+      !previous ||
+      ('branch' in entry && !('branch' in previous)) ||
+      ('branch' in entry && 'branch' in previous && entry.priorityScore > previous.priorityScore)
+    ) {
       selected.set(identity, entry);
     }
   }
@@ -297,21 +345,39 @@ export function deduplicateManifestEntries(
   return [...selected.values()];
 }
 
-export function buildPhotoFirstManifest(
+export async function buildPhotoFirstManifest(
   details: IndiaRestrosRestaurantDetail[],
   existing: ExistingBranchForReconciliation[] = [],
-  requested = details.length
-): PhotoFirstManifest {
-  const deduplicated = deduplicateManifestEntries(details.map((detail) => createPhotoFirstManifestEntry(detail, existing)));
+  requested = details.length,
+  photoValidator: PhotoValidator = createPhotoValidator()
+): Promise<PhotoFirstManifest> {
+  const entries = [];
+  for (const detail of details) {
+    entries.push(await createPhotoFirstManifestEntry(detail, existing, photoValidator));
+  }
+  const deduplicated = deduplicateManifestEntries(entries);
   const candidates = deduplicated
     .filter((entry): entry is PhotoFirstManifestEntry => 'branch' in entry)
     .sort((left, right) => right.priorityScore - left.priorityScore);
   const rejected = deduplicated.filter((entry): entry is RejectedManifestEntry => !('branch' in entry));
+  const existingMatchCount = candidates.filter((candidate) => candidate.reconciliation.existingBranchId !== null).length;
+  const photoUrlsChecked = details.reduce((count, detail) => count + (detail.photos?.length ?? 0), 0);
+  const photosAccepted = candidates.reduce((count, candidate) => count + candidate.photos.length, 0);
 
   return {
     generatedAt: new Date().toISOString(),
     search: { city: 'chennai', kind: 'cafe', requested, returned: details.length },
     deduplicatedCount: deduplicated.length,
+    duplicateCount: details.length - deduplicated.length,
+    existingMatchCount,
+    eligibleNewCount: candidates.length - existingMatchCount,
+    photoReviewRequired: 0,
+    editorialReviewRequired: candidates.length,
+    usagePermissionReviewRequired: candidates.length,
+    estimatedApiRequests: Math.ceil(requested / 50) + details.length,
+    photoUrlsChecked,
+    photosAccepted,
+    photosRejected: photoUrlsChecked - photosAccepted,
     candidates,
     rejected,
   };

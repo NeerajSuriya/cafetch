@@ -5,16 +5,15 @@ import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } 
 
 import { CafeCard } from '@/components/cafe-card';
 import { CafeFilterSheet } from '@/components/cafe-filter-sheet';
+import { CafePagination } from '@/components/cafe-pagination';
 import { CafeSearchBar } from '@/components/cafe-search-bar';
 import { ThemedText } from '@/components/themed-text';
 import { ScreenContainer } from '@/components/ui/screen-container';
 import { Surface } from '@/components/ui/surface';
 import {
   countActiveDiscoverFilters,
-  filterDiscoverCafes,
   getAvailableAreas,
   getPopularAreas,
-  sortDiscoverCafes,
   toDiscoverCafe,
 } from '@/features/discover/cafe-view-model';
 import { useCafeLocation } from '@/hooks/use-cafe-location';
@@ -34,20 +33,36 @@ export default function ExploreScreen() {
   const theme = useTheme();
   const listRef = useRef<FlatList<ReturnType<typeof toDiscoverCafe>>>(null);
   const { filters, setFilters } = useCafeFilters();
-  const { cafes, isLoading, isRefreshing, hasError, isStale, refresh } = useCatalogue();
   const { location, state: locationState, requestLocation } = useCafeLocation();
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
   const [showAllAreas, setShowAllAreas] = useState(false);
+  const [page, setPage] = useState(1);
   const activeFilterCount = countActiveDiscoverFilters(filters);
+  const tagFilter = filters.aestheticTags.join(',');
+  const { cafes, isLoading, isRefreshing, hasError, isStale, pagination, refresh } = useCatalogue({
+    city: 'Chennai',
+    page,
+    minRating: filters.minRating ?? undefined,
+    maxPriceLevel: filters.maxPriceLevel ?? undefined,
+    maxDistanceKm: filters.maxDistanceKm ?? undefined,
+    tags: tagFilter || undefined,
+    parking: filters.parkingOnly ? true : undefined,
+    openNow: filters.openNow ? true : undefined,
+    latitude: location?.latitude,
+    longitude: location?.longitude,
+    sortBy: filters.sortBy,
+  });
   const discoverCafes = useMemo(() => cafes.map(toDiscoverCafe), [cafes]);
   const allAreas = useMemo(() => getAvailableAreas(discoverCafes), [discoverCafes]);
   const popularAreas = useMemo(() => getPopularAreas(discoverCafes), [discoverCafes]);
   const displayedAreas = showAllAreas ? allAreas : popularAreas;
-  const filteredCafes = useMemo(
-    () => sortDiscoverCafes(filterDiscoverCafes(discoverCafes, filters, location), filters.sortBy, location),
-    [discoverCafes, filters, location]
-  );
+  const filteredCafes = discoverCafes;
   const activeLabels = getActiveCafeFilterLabels(filters);
+
+  useEffect(() => {
+    setPage(1);
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [filters.minRating, filters.maxPriceLevel, filters.maxDistanceKm, tagFilter, filters.parkingOnly, filters.openNow, filters.sortBy, location?.latitude, location?.longitude]);
 
   useEffect(
     () =>
@@ -224,7 +239,7 @@ export default function ExploreScreen() {
           Cafés to Explore
         </ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
-          {filteredCafes.length} {filteredCafes.length === 1 ? 'café' : 'cafés'}
+          {pagination.total} {pagination.total === '1' ? 'café' : 'cafés'}
         </ThemedText>
       </View>
       {isStale ? (
@@ -248,6 +263,18 @@ export default function ExploreScreen() {
         keyExtractor={(cafe) => cafe.id}
         renderItem={({ item }) => <CafeCard cafe={item} location={location} />}
         ListHeaderComponent={header}
+        ListFooterComponent={
+          <CafePagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            hasPrevious={pagination.hasPrevious}
+            hasNext={pagination.hasNext}
+            onPageChange={(nextPage) => {
+              setPage(nextPage);
+              listRef.current?.scrollToOffset({ offset: 0, animated: true });
+            }}
+          />
+        }
         ListEmptyComponent={
           isLoading ? (
             <View style={[styles.noCafes, { borderColor: theme.border }]}>
@@ -283,7 +310,7 @@ export default function ExploreScreen() {
         filters={filters}
         setFilters={setFilters}
         activeFilterCount={activeFilterCount}
-        resultCount={filteredCafes.length}
+        resultCount={Number(pagination.total) || 0}
         onClose={() => setFilterSheetVisible(false)}
       />
     </ScreenContainer>

@@ -10,6 +10,8 @@ import {
 } from '../../src/indiarestros/manifest';
 import { fixtureMinimalData, fixtureRestaurantDetail } from './fixtures';
 
+const validPhoto = async () => ({ valid: true });
+
 const existingBranch: ExistingBranchForReconciliation = {
   branchId: '11111111-1111-4111-8111-111111111111',
   cafeId: '22222222-2222-4222-8222-222222222222',
@@ -32,16 +34,16 @@ test('photo-first candidate scoring rewards photos and catalogue signals', () =>
   assert.ok(result.reasons.includes('coffee'));
 });
 
-test('photo-first manifest rejects conflicting coordinate representations', () => {
+test('photo-first manifest rejects conflicting coordinate representations', async () => {
   const conflicting = { ...fixtureRestaurantDetail, lat: fixtureRestaurantDetail.lat + 0.001 };
-  const result = createPhotoFirstManifestEntry(conflicting);
+  const result = await createPhotoFirstManifestEntry(conflicting, [], validPhoto);
 
   assert.equal('branch' in result, false);
   assert.deepEqual(result.reasons, ['IndiaRestros latitude/longitude and GeoJSON coordinates conflict']);
 });
 
-test('photo-first manifest rejects branches without photos', () => {
-  const result = createPhotoFirstManifestEntry(fixtureMinimalData);
+test('photo-first manifest rejects branches without photos', async () => {
+  const result = await createPhotoFirstManifestEntry(fixtureMinimalData, [], validPhoto);
 
   assert.equal('branch' in result, false);
   assert.match(result.reasons.join('; '), /no photographs returned/);
@@ -57,18 +59,21 @@ test('reconciliation preserves an existing UUID on a strong identity and coordin
   });
 });
 
-test('manifest sorts photo candidates and keeps rejected entries separate', () => {
-  const manifest = buildPhotoFirstManifest(
+test('manifest sorts photo candidates and keeps rejected entries separate', async () => {
+  const manifest = await buildPhotoFirstManifest(
     [fixtureMinimalData, fixtureRestaurantDetail],
     [existingBranch],
-    50
+    50,
+    validPhoto
   );
 
   assert.equal(manifest.search.requested, 50);
   assert.equal(manifest.candidates.length, 1);
   assert.equal(manifest.rejected.length, 1);
   assert.equal(manifest.candidates[0]?.reconciliation.existingBranchId, existingBranch.branchId);
-  assert.equal(manifest.candidates[0]?.photoReview, 'required');
+  assert.equal(manifest.candidates[0]?.photoReview, 'passed');
+  assert.equal(manifest.photoReviewRequired, 0);
+  assert.equal(manifest.eligibleNewCount, 0);
   assert.deepEqual(manifest.candidates[0]?.sourceMetadata.cuisines, fixtureRestaurantDetail.cuisines);
   assert.equal(manifest.candidates[0]?.sourceMetadata.amenities[0], fixtureRestaurantDetail.amenities[0]);
 });
