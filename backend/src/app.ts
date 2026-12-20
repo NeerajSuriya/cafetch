@@ -524,15 +524,16 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
       )`);
     }
 
-    const distanceExpression = latitude === undefined
-      ? null
-      : `(6371 * 2 * asin(sqrt(
+    const distanceExpression = latitude !== undefined && longitude !== undefined
+      && (maxDistanceKm !== undefined || sortBy === 'nearest')
+      ? `(6371 * 2 * asin(sqrt(
           sin(radians(cafe_branches.latitude - $${values.length + 1}) / 2)^2
           + cos(radians($${values.length + 1})) * cos(radians(cafe_branches.latitude))
           * sin(radians(cafe_branches.longitude - $${values.length + 2}) / 2)^2
-        )))`;
+        )))`
+      : null;
 
-    if (latitude !== undefined && longitude !== undefined) {
+    if (distanceExpression && latitude !== undefined && longitude !== undefined) {
       values.push(latitude, longitude);
       if (maxDistanceKm !== undefined) {
         values.push(maxDistanceKm);

@@ -184,6 +184,24 @@ test('applies global search, tag filters, sorting, and fixed default page size i
   }
 });
 
+test('does not bind unused coordinates for recommended sorting', async () => {
+  const { calls, database } = mockDatabase(() => [{ total: '0', cafes: [] }]);
+  const app = buildApp({ database, logger: false });
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/v1/cafes?city=Chennai&latitude=13.0827&longitude=80.2707&page=1&pageSize=30&sortBy=recommended',
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(calls[0]?.values, ['Chennai', 30, 0]);
+    assert.doesNotMatch(calls[0]?.text ?? '', /radians\(cafe_branches\.latitude/);
+  } finally {
+    await app.close();
+  }
+});
+
 test('bounds map queries and saved queries by branch ids before pagination', async () => {
   const { calls, database } = mockDatabase(() => [{ total: '2', cafes: [] }]);
   const app = buildApp({ database, logger: false });
