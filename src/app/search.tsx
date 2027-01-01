@@ -13,10 +13,12 @@ import { ScreenContainer } from '@/components/ui/screen-container';
 import {
   countActiveDiscoverFilters,
   getSearchSuggestions,
+  paginateDiscoverCafes,
   toDiscoverCafe,
 } from '@/features/discover/cafe-view-model';
+import { applyCatalogueCuration } from '@/features/curation/catalogue-curation';
 import { useCafeLocation } from '@/hooks/use-cafe-location';
-import { useCatalogue } from '@/hooks/use-catalogue';
+import { CATALOGUE_PAGE_SIZE, useCatalogue } from '@/hooks/use-catalogue';
 import { useCafeFilters } from '@/hooks/use-cafe-filters';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useRecentSearches } from '@/hooks/use-recent-searches';
@@ -42,24 +44,31 @@ export default function SearchScreen() {
   const [page, setPage] = useState(1);
   const debouncedQuery = useDebouncedValue(query);
   const tagFilter = filters.aestheticTags.join(',');
-  const { cafes, isLoading, isRefreshing, hasError, pagination, refresh } = useCatalogue({
+  const hasLocation = location !== null;
+  const { cafes, isLoading, isRefreshing, hasError, refresh } = useCatalogue({
     city: 'Chennai',
     area: selectedArea,
     q: debouncedQuery.trim() || undefined,
-    page,
+    loadAll: true,
     minRating: filters.minRating ?? undefined,
     maxPriceLevel: filters.maxPriceLevel ?? undefined,
-    maxDistanceKm: filters.maxDistanceKm ?? undefined,
+    maxDistanceKm: hasLocation ? filters.maxDistanceKm ?? undefined : undefined,
     tags: tagFilter || undefined,
     parking: filters.parkingOnly ? true : undefined,
     openNow: filters.openNow ? true : undefined,
     latitude: location?.latitude,
     longitude: location?.longitude,
-    sortBy: filters.sortBy,
+    sortBy: hasLocation || filters.sortBy !== 'nearest' ? filters.sortBy : 'recommended',
   });
-  const discoverCafes = useMemo(() => cafes.map(toDiscoverCafe), [cafes]);
+  const discoverCafes = useMemo(
+    () => applyCatalogueCuration(cafes).map(toDiscoverCafe),
+    [cafes]
+  );
   const activeFilterCount = countActiveDiscoverFilters(filters);
-  const results = discoverCafes;
+  const { data: results, pagination } = useMemo(
+    () => paginateDiscoverCafes(discoverCafes, page, CATALOGUE_PAGE_SIZE),
+    [discoverCafes, page]
+  );
   const suggestions = useMemo(
     () => getSearchSuggestions(discoverCafes, query, recentSearches),
     [discoverCafes, query, recentSearches]

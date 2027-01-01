@@ -1,4 +1,5 @@
-import type { CafeBranch, EditorialTag } from '@/api/client';
+import type { CafeBranch, EditorialTag, ListCafesResponse } from '@/api/client';
+import type { CatalogueCuration, CuratedCafeBranch } from '@/features/curation/catalogue-curation';
 import type { CafeFilters, CafeLocation, SortOption } from '../../utils/cafe-filters.ts';
 import { distanceBetweenKm, isCafeOpenNow } from '../../utils/cafe-filters.ts';
 
@@ -23,6 +24,7 @@ export type DiscoverCafe = {
   primaryPhoto: CafeBranch['primaryPhoto'];
   photos: CafeBranch['photos'];
   tags: EditorialTag[];
+  curation?: CatalogueCuration;
 };
 
 export function getCafeBranchDisplayName(cafeName: string, branchName: string | null): string | null {
@@ -41,7 +43,7 @@ export function getCafeDisplayName(cafeName: string, branchName: string | null):
   return branch ? `${brand} — ${branch}` : brand;
 }
 
-export function toDiscoverCafe(branch: CafeBranch): DiscoverCafe {
+export function toDiscoverCafe(branch: CafeBranch | CuratedCafeBranch): DiscoverCafe {
   return {
     id: branch.id,
     name: getCafeDisplayName(branch.cafe.name, branch.branchName),
@@ -63,6 +65,26 @@ export function toDiscoverCafe(branch: CafeBranch): DiscoverCafe {
     primaryPhoto: branch.primaryPhoto ?? null,
     photos: Array.isArray(branch.photos) ? branch.photos : [],
     tags: branch.tags ?? [],
+    ...('curation' in branch && branch.curation ? { curation: branch.curation } : {}),
+  };
+}
+
+export function paginateDiscoverCafes(cafes: DiscoverCafe[], requestedPage: number, pageSize: number): { data: DiscoverCafe[]; pagination: ListCafesResponse['pagination'] } {
+  const safePageSize = Number.isSafeInteger(pageSize) && pageSize > 0 ? pageSize : 30;
+  const totalPages = Math.ceil(cafes.length / safePageSize);
+  const page = totalPages === 0 ? 1 : Math.min(Math.max(requestedPage, 1), totalPages);
+  const start = (page - 1) * safePageSize;
+
+  return {
+    data: cafes.slice(start, start + safePageSize),
+    pagination: {
+      page,
+      pageSize: safePageSize,
+      total: String(cafes.length),
+      totalPages: String(totalPages),
+      hasPrevious: page > 1,
+      hasNext: page < totalPages,
+    },
   };
 }
 
@@ -113,7 +135,17 @@ export function sortDiscoverCafes(
   sortBy: SortOption,
   origin: CafeLocation | null = null
 ): DiscoverCafe[] {
-  if (sortBy === 'recommended') return [...cafes];
+  if (sortBy === 'recommended') {
+    const hasCurationScores = cafes.some((cafe) => cafe.curation !== undefined);
+    return hasCurationScores
+      ? [...cafes].sort(
+          (left, right) =>
+            (right.curation?.rankScore ?? Number.NEGATIVE_INFINITY) -
+              (left.curation?.rankScore ?? Number.NEGATIVE_INFINITY) ||
+            compareNames(left, right)
+        )
+      : [...cafes];
+  }
 
   return [...cafes].sort((left, right) => {
     if (sortBy === 'nearest') return compareNullable(getDistance(left, origin), getDistance(right, origin), 'asc') || compareNames(left, right);

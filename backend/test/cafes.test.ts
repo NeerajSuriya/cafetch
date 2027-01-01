@@ -169,6 +169,7 @@ test('applies global search, tag filters, sorting, and fixed default page size i
     assert.equal(response.statusCode, 200);
     assert.deepEqual(calls[0]?.values, ['%Anna Nagar%', 2, ['cozy', 'work-friendly'], 30, 0]);
     assert.match(calls[0]?.text ?? '', /ILIKE \$1/);
+    assert.match(calls[0]?.text ?? '', /concat_ws\(' · ', cafes\.name, cafe_branches\.branch_name\) ILIKE \$1/);
     assert.match(calls[0]?.text ?? '', /HAVING count\(DISTINCT editorial_tags\.slug\) = 2/);
     assert.match(calls[0]?.text ?? '', /rating_value DESC NULLS LAST/);
     assert.deepEqual(response.json().pagination, {
@@ -259,7 +260,16 @@ test('rejects invalid page, rating, price, and parking filters before querying t
       assert.equal(response.statusCode, 400);
     }
 
-    assert.equal(calls.length, 0);
+    const invalidOpenNow = await app.inject({ method: 'GET', url: '/v1/cafes?openNow=maybe' });
+    assert.equal(invalidOpenNow.statusCode, 400);
+    assert.deepEqual(invalidOpenNow.json(), {
+      error: { code: 'invalid_request', message: 'openNow must be true or false.' },
+    });
+
+    const anyHours = await app.inject({ method: 'GET', url: '/v1/cafes?openNow=false' });
+    assert.equal(anyHours.statusCode, 200);
+    assert.doesNotMatch(calls.at(-1)?.text ?? '', /jsonb_array_elements/);
+    assert.equal(calls.length, 1);
   } finally {
     await app.close();
   }

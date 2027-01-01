@@ -502,7 +502,12 @@ export class IndiaRestrosImporter {
         [JSON.stringify(mappedBranch.amenities), branchId]
       );
 
-      if (selectedPhotoId && !this.autoApproveDevelopmentPhotos) {
+      const manualCover = await client.query<{ cover_photo_id: string | null }>(
+        `SELECT cover_photo_id FROM cafe_moderation_overrides WHERE cafe_branch_id = $1`,
+        [branchId]
+      );
+      const manualCoverId = manualCover.rows[0]?.cover_photo_id ?? null;
+      if (selectedPhotoId && !this.autoApproveDevelopmentPhotos && !manualCoverId) {
         await client.query(
           `UPDATE cafe_photos SET is_primary = FALSE, updated_at = now() WHERE cafe_branch_id = $1`,
           [branchId]
@@ -592,6 +597,11 @@ export class IndiaRestrosImporter {
             ]
           );
         }
+      }
+
+      if (manualCoverId) {
+        await client.query('UPDATE cafe_photos SET is_primary = FALSE, updated_at = now() WHERE cafe_branch_id = $1', [branchId]);
+        await client.query('UPDATE cafe_photos SET is_primary = TRUE, updated_at = now() WHERE id = $1 AND cafe_branch_id = $2 AND approval_status = \'approved\' AND is_usable = TRUE', [manualCoverId, branchId]);
       }
 
       result.photosProcessed += mappedPhotos.length;

@@ -44,6 +44,9 @@ function createImportPool() {
             if (text.includes('SELECT id FROM cafe_branches')) {
               return { rows: state.branchId ? [{ id: state.branchId }] as T[] : [] };
             }
+            if (text.includes('SELECT cover_photo_id FROM cafe_moderation_overrides')) {
+              return { rows: [] };
+            }
             if (text.includes('INSERT INTO cafe_branches')) {
               state.branchId = String(values[0]);
               state.branchCoordinates = {

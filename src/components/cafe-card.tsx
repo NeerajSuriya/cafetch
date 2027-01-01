@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 
 import { shouldShowFavoriteControl } from '@/components/cafe-card-favorite';
+import { CafeActionsMenu } from '@/components/cafe-actions-menu';
 import { CafeImage } from '@/components/cafe-image';
 import { CafePreviewSheet } from '@/components/cafe-preview-sheet';
 import { FavoriteButton } from '@/components/favorite-button';
@@ -134,6 +135,7 @@ export const CafeCard = memo(function CafeCard({ cafe, location, showFavorite }:
               </View>
             ) : null}
             {canFavorite ? <FavoriteButton cafe={cafe} style={styles.favoriteButton} /> : null}
+            {isDiscoverCafe ? <CafeActionsMenu cafeId={cafe.id} cafeName={cafe.name} style={styles.actionsButton} /> : null}
           </View>
 
           <View style={styles.details}>
@@ -256,6 +258,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 12,
     right: 12,
+  },
+  actionsButton: {
+    position: 'absolute',
+    top: 12,
+    right: 58,
   },
   details: {
     padding: 16,

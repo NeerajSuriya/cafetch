@@ -335,7 +335,9 @@ export function registerAdminRoutes(app: FastifyInstance, databaseOrFactory: Dat
         (SELECT count(*)::int FROM cafe_photos WHERE approval_status = 'pending') AS pending_photos,
         (SELECT count(*)::int FROM cafe_photos WHERE approval_status = 'rejected') AS rejected_photos,
         (SELECT count(*)::int FROM cafe_branches b WHERE NOT EXISTS (SELECT 1 FROM cafe_branch_tags t WHERE t.cafe_branch_id = b.id)) AS cafes_missing_moods,
-        (SELECT count(*)::int FROM cafe_branches b WHERE NOT EXISTS (SELECT 1 FROM cafe_photos p WHERE p.cafe_branch_id = b.id AND p.approval_status = 'approved' AND p.is_usable AND p.source_name <> 'cafetch')) AS cafes_missing_genuine_photos
+        (SELECT count(*)::int FROM cafe_branches b WHERE NOT EXISTS (SELECT 1 FROM cafe_photos p WHERE p.cafe_branch_id = b.id AND p.approval_status = 'approved' AND p.is_usable AND p.source_name <> 'cafetch')) AS cafes_missing_genuine_photos,
+        (SELECT count(DISTINCT cafe_branch_id)::int FROM cafe_reports WHERE status = 'pending') AS pending_reported_cafes,
+        (SELECT count(*)::int FROM cafe_reports WHERE status = 'pending') AS pending_reports
     `);
     return { data: result.rows[0] ?? {} };
   });
@@ -537,6 +539,86 @@ export function registerAdminRoutes(app: FastifyInstance, databaseOrFactory: Dat
       await audit(database, session.username, 'moods.replace', 'branch', branchId, { moods: normalized.map(({ slug }) => slug) });
       return { data: { branchId, moods: normalized } };
     } catch (caught) { await database.query('ROLLBACK'); return error(reply, 400, caught instanceof Error ? caught.message : 'Unable to update moods.'); }
+  });
+
+  app.get('/admin/api/reports', async (request, reply) => {
+    if (!(await requireAdmin(request as RequestWithSession, reply, database))) return reply;
+    const result = await database.query<Row>(`
+      SELECT b.id AS branch_id, c.name AS cafe_name, b.branch_name, b.address, b.area, b.city,
+        COALESCE(o.global_visibility, 'visible') AS global_visibility,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'id', p.id, 'imageUrl', p.image_url, 'thumbnailUrl', p.thumbnail_url,
+          'isPrimary', p.is_primary, 'approvalStatus', p.approval_status, 'isUsable', p.is_usable
+        ) ORDER BY p.is_primary DESC, p.position, p.id) FROM cafe_photos p WHERE p.cafe_branch_id = b.id), '[]'::jsonb) AS photos,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'id', r.id, 'reason', r.reason, 'details', r.details, 'status', r.status,
+          'createdAt', r.created_at, 'username', u.username,
+          'reporterHistoryCount', (SELECT count(*)::int FROM cafe_reports h WHERE h.user_id = r.user_id)
+        ) ORDER BY r.created_at DESC) FROM cafe_reports r INNER JOIN cafe_users u ON u.id = r.user_id
+          WHERE r.cafe_branch_id = b.id AND r.status = 'pending'), '[]'::jsonb) AS reports
+      FROM cafe_branches b INNER JOIN cafes c ON c.id = b.cafe_id
+      LEFT JOIN cafe_moderation_overrides o ON o.cafe_branch_id = b.id
+      WHERE EXISTS (SELECT 1 FROM cafe_reports r WHERE r.cafe_branch_id = b.id AND r.status = 'pending')
+         OR o.global_visibility = 'hidden'
+      ORDER BY (SELECT min(r.created_at) FROM cafe_reports r WHERE r.cafe_branch_id = b.id AND r.status = 'pending'), c.name, b.id`);
+    return { data: result.rows };
+  });
+
+  app.post<{ Params: { id: string } }>('/admin/api/reports/:id/dismiss', async (request, reply) => {
+    const session = await requireAdmin(request as RequestWithSession, reply, database);
+    if (!session) return reply;
+    try {
+      const id = uuid(request.params.id, 'id');
+      const result = await database.query('UPDATE cafe_reports SET status = \'dismissed\', resolution = \'dismissed\', resolved_by = $1, resolved_at = now() WHERE cafe_branch_id = $2 AND status = \'pending\'', [session.username, id]);
+      await audit(database, session.username, 'reports.dismiss', 'branch', id, { count: result.rowCount ?? 0 });
+      return { data: { id, status: 'dismissed' } };
+    } catch (caught) { return error(reply, 400, caught instanceof Error ? caught.message : 'Unable to dismiss reports.'); }
+  });
+
+  app.post<{ Params: { id: string } }>('/admin/api/reports/:id/hide', async (request, reply) => {
+    const session = await requireAdmin(request as RequestWithSession, reply, database);
+    if (!session) return reply;
+    try {
+      const id = uuid(request.params.id, 'id');
+      const exists = await database.query('SELECT 1 FROM cafe_branches WHERE id = $1', [id]);
+      if (!exists.rows[0]) return error(reply, 404, 'Café branch not found.');
+      await database.query(`INSERT INTO cafe_moderation_overrides (cafe_branch_id, global_visibility, updated_by) VALUES ($1, 'hidden', $2)
+        ON CONFLICT (cafe_branch_id) DO UPDATE SET global_visibility = 'hidden', updated_by = EXCLUDED.updated_by, updated_at = now()`, [id, session.username]);
+      await database.query(`UPDATE cafe_reports SET status = 'actioned', resolution = 'globally-hidden', resolved_by = $1, resolved_at = now() WHERE cafe_branch_id = $2 AND status = 'pending'`, [session.username, id]);
+      await audit(database, session.username, 'reports.hide-global', 'branch', id);
+      return { data: { id, globalVisibility: 'hidden' } };
+    } catch (caught) { return error(reply, 400, caught instanceof Error ? caught.message : 'Unable to hide café.'); }
+  });
+
+  app.post<{ Params: { id: string } }>('/admin/api/reports/:id/restore', async (request, reply) => {
+    const session = await requireAdmin(request as RequestWithSession, reply, database);
+    if (!session) return reply;
+    try {
+      const id = uuid(request.params.id, 'id');
+      await database.query(`INSERT INTO cafe_moderation_overrides (cafe_branch_id, global_visibility, updated_by) VALUES ($1, 'visible', $2)
+        ON CONFLICT (cafe_branch_id) DO UPDATE SET global_visibility = 'visible', updated_by = EXCLUDED.updated_by, updated_at = now()`, [id, session.username]);
+      await audit(database, session.username, 'reports.restore-global', 'branch', id);
+      return { data: { id, globalVisibility: 'visible' } };
+    } catch (caught) { return error(reply, 400, caught instanceof Error ? caught.message : 'Unable to restore café.'); }
+  });
+
+  app.post<{ Params: { id: string }; Body: Body }>('/admin/api/reports/:id/cover', async (request, reply) => {
+    const session = await requireAdmin(request as RequestWithSession, reply, database);
+    if (!session) return reply;
+    try {
+      const branchId = uuid(request.params.id, 'id');
+      const photoId = uuid(body(request).photoId, 'photoId');
+      await database.query('BEGIN');
+      const photo = await database.query<Row>(`SELECT id FROM cafe_photos WHERE id = $1 AND cafe_branch_id = $2 AND approval_status = 'approved' AND is_usable = TRUE`, [photoId, branchId]);
+      if (!photo.rows[0]) throw new Error('Only an approved, usable photo from this café can be selected.');
+      await database.query('UPDATE cafe_photos SET is_primary = FALSE, updated_at = now() WHERE cafe_branch_id = $1', [branchId]);
+      await database.query('UPDATE cafe_photos SET is_primary = TRUE, updated_at = now() WHERE id = $1', [photoId]);
+      await database.query(`INSERT INTO cafe_moderation_overrides (cafe_branch_id, global_visibility, cover_photo_id, updated_by) VALUES ($1, 'visible', $2, $3)
+        ON CONFLICT (cafe_branch_id) DO UPDATE SET cover_photo_id = EXCLUDED.cover_photo_id, updated_by = EXCLUDED.updated_by, updated_at = now()`, [branchId, photoId, session.username]);
+      await database.query('COMMIT');
+      await audit(database, session.username, 'reports.correct-cover', 'branch', branchId, { photoId });
+      return { data: { id: branchId, photoId } };
+    } catch (caught) { await database.query('ROLLBACK'); return error(reply, 400, caught instanceof Error ? caught.message : 'Unable to correct cover photo.'); }
   });
 
   app.get('/admin/api/audit', async (request, reply) => {

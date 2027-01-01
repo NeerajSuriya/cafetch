@@ -2,6 +2,7 @@ import type { Pool, QueryResultRow } from 'pg';
 import Fastify from 'fastify';
 
 import { registerAdminRoutes } from './admin';
+import { registerUserRoutes } from './user-auth';
 import { getDatabasePool } from './database';
 
 type Database = Pick<Pool, 'query'>;
@@ -54,6 +55,8 @@ type CafeRow = QueryResultRow & {
   amenities: unknown;
   editorial_summary: string | null;
   featured: boolean;
+  moderation_global_visibility?: string | null;
+  moderation_cover_image_url?: string | null;
   primary_photo?: PhotoSummary | null;
   photos?: PhotoSummary[] | null;
   editorial_tags?: TagRow[] | null;
@@ -111,6 +114,8 @@ const branchSelect = `
     cafe_branches.amenities,
     cafe_branches.editorial_summary,
     cafe_branches.featured,
+    moderation.global_visibility AS moderation_global_visibility,
+    override_photo.image_url AS moderation_cover_image_url,
     (
       SELECT jsonb_build_object(
         'imageUrl', cafe_photos.image_url,
@@ -155,6 +160,8 @@ const branchSelect = `
     ) AS editorial_tags
   FROM cafe_branches
   INNER JOIN cafes ON cafes.id = cafe_branches.cafe_id
+  LEFT JOIN cafe_moderation_overrides moderation ON moderation.cafe_branch_id = cafe_branches.id
+  LEFT JOIN cafe_photos override_photo ON override_photo.id = moderation.cover_photo_id
 `;
 
 function parseOptionalText(value: unknown, name: string): string | undefined {
@@ -264,7 +271,7 @@ function parsePriceLevel(value: unknown): number | undefined {
   return parsed;
 }
 
-function parseParking(value: unknown): boolean | undefined {
+function parseBoolean(value: unknown, name: string): boolean | undefined {
   if (value === undefined) {
     return undefined;
   }
@@ -277,7 +284,7 @@ function parseParking(value: unknown): boolean | undefined {
     return false;
   }
 
-  throw new RequestValidationError('parking must be true or false.');
+  throw new RequestValidationError(`${name} must be true or false.`);
 }
 
 function isUuid(value: string): boolean {
@@ -313,6 +320,9 @@ function toCafeBranch(row: CafeRow) {
     primaryPhoto: row.primary_photo ?? null,
     photos: Array.isArray(row.photos) ? row.photos : [],
     tags: row.editorial_tags ?? [],
+    moderation: row.moderation_global_visibility || row.moderation_cover_image_url
+      ? { globalVisibility: row.moderation_global_visibility ?? 'visible', coverImageUrl: row.moderation_cover_image_url ?? null }
+      : undefined,
   };
 }
 
@@ -326,7 +336,7 @@ function requestError(reply: { code: (statusCode: number) => { send: (payload: u
 }
 
 function isPublicApiPath(path: string): boolean {
-  return path === '/health' || path === '/v1/cafes' || path.startsWith('/v1/cafes/');
+  return path === '/health' || path.startsWith('/v1/');
 }
 
 export function buildApp(options: { database?: Database; logger?: boolean } = {}) {
@@ -394,9 +404,9 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
       minRating = parseMinimumRating(request.query.minRating);
       priceLevel = parsePriceLevel(request.query.priceLevel);
       maxPriceLevel = parsePriceLevel(request.query.maxPriceLevel);
-      parking = parseParking(request.query.parking);
+      parking = parseBoolean(request.query.parking, 'parking');
       tags = parseTags(request.query.tags);
-      openNow = parseParking(request.query.openNow);
+      openNow = parseBoolean(request.query.openNow, 'openNow');
       maxDistanceKm = parseOptionalNumber(request.query.maxDistanceKm, 'maxDistanceKm', 0, 1000);
       latitude = parseOptionalNumber(request.query.latitude, 'latitude', -90, 90);
       longitude = parseOptionalNumber(request.query.longitude, 'longitude', -180, 180);
@@ -433,7 +443,7 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
       return requestError(reply, 'minLongitude must not exceed maxLongitude.');
     }
 
-    const conditions = ["cafe_branches.status = 'published'"];
+    const conditions = ["cafe_branches.status = 'published'", "COALESCE(moderation.global_visibility, 'visible') = 'visible'"];
     const values: Array<string | number | boolean | string[]> = [];
 
     if (city !== undefined) {
@@ -462,6 +472,7 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
       conditions.push(`(
         cafes.name ILIKE $${values.length}
         OR cafe_branches.branch_name ILIKE $${values.length}
+        OR concat_ws(' · ', cafes.name, cafe_branches.branch_name) ILIKE $${values.length}
         OR cafe_branches.address ILIKE $${values.length}
         OR cafe_branches.area ILIKE $${values.length}
         OR cafe_branches.city ILIKE $${values.length}
@@ -593,6 +604,7 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
     };
   });
 
+  registerUserRoutes(app, database);
   registerAdminRoutes(app, database);
 
   app.get<{ Params: { id: string } }>('/v1/cafes/:id', async (request, reply) => {
@@ -601,7 +613,7 @@ export function buildApp(options: { database?: Database; logger?: boolean } = {}
     }
 
     const branchResult = await database().query<CafeRow>(
-      `${branchSelect} WHERE cafe_branches.id = $1 AND cafe_branches.status = 'published'`,
+      `${branchSelect} WHERE cafe_branches.id = $1 AND cafe_branches.status = 'published' AND COALESCE(moderation.global_visibility, 'visible') = 'visible'`,
       [request.params.id]
     );
     const branch = branchResult.rows[0];

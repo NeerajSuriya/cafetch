@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 
-import { api, type CafeBranch, type ListCafesParameters, type ListCafesResponse } from '@/api/client';
+import { api, clearApiCache, type CafeBranch, type ListCafesParameters, type ListCafesResponse } from '@/api/client';
 
 export const CATALOGUE_PAGE_SIZE = 30;
 
@@ -97,8 +97,12 @@ export function useCatalogue(options: CatalogueOptions = {}): CatalogueState {
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
 
   const load = useCallback(async (refresh = false) => {
-    if (refresh) setIsRefreshing(true);
-    else setIsLoading(true);
+    if (refresh) {
+      clearApiCache();
+      setIsRefreshing(true);
+    } else {
+      setIsLoading(true);
+    }
     setHasError(false);
 
     try {

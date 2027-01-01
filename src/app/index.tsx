@@ -13,7 +13,7 @@ export default function HomeScreen() {
         <Image
           accessibilityLabel="Cafetch"
           contentFit="contain"
-          source={require('@/assets/images/cafetch-logo-full.png')}
+          source={require('@/assets/branding/cafetch-master.png')}
           style={styles.webLogo}
         />
       ) : (

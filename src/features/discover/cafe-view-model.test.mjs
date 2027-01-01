@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { orderRecommendedCafes, shuffleCafes } from './recommended-order.ts';
+import { applyCatalogueCuration } from '../curation/catalogue-curation.ts';
 import {
   countActiveDiscoverFilters,
   filterDiscoverCafes,
@@ -12,6 +13,7 @@ import {
   getSearchSuggestions,
   sortDiscoverCafes,
   getCafeDisplayName,
+  paginateDiscoverCafes,
   toDiscoverCafe,
 } from './cafe-view-model.ts';
 
@@ -76,6 +78,20 @@ test('maps a backend branch without inventing nullable UI values', () => {
 
 test('keeps cached catalogue photo fields array-compatible', () => {
   assert.deepEqual(toDiscoverCafe({ ...branch, photos: { stale: true } }).photos, []);
+});
+
+test('paginates after curation so hidden entries do not consume a page slot', () => {
+  const cafes = [
+    { ...branch, id: 'hidden', cafe: { ...branch.cafe, name: 'Tea Stall' }, amenities: [], photos: [], primaryPhoto: null },
+    { ...branch, id: 'kept-one', amenities: [], photos: [], primaryPhoto: null },
+    { ...branch, id: 'kept-two', amenities: [], photos: [], primaryPhoto: null },
+  ];
+
+  const curated = applyCatalogueCuration(cafes, { hideFromDiscover: true }).map(toDiscoverCafe);
+  const page = paginateDiscoverCafes(curated, 1, 2);
+  assert.deepEqual(page.data.map(({ id }) => id), ['kept-one', 'kept-two']);
+  assert.equal(page.pagination.total, '2');
+  assert.equal(page.pagination.totalPages, '1');
 });
 
 test('applies only rating, price, and parking filters supported by list data', () => {
@@ -227,6 +243,16 @@ test('sorts nearest, rated, and budget results while keeping unknown metadata la
   assert.deepEqual(sortDiscoverCafes(cafes, 'highest-rated').map(({ id }) => id), ['one', 'two', 'unknown']);
   assert.deepEqual(sortDiscoverCafes(cafes, 'budget-low').map(({ id }) => id), ['one', 'two', 'unknown']);
   assert.deepEqual(sortDiscoverCafes(cafes, 'budget-high').map(({ id }) => id), ['two', 'one', 'unknown']);
+});
+
+test('uses curation scores only for recommended sorting', () => {
+  const cafes = [
+    toDiscoverCafe({ ...branch, id: 'lower', ratingValue: 5, curation: { action: 'retain_lower', rankScore: 1, coverImageUrl: null } }),
+    toDiscoverCafe({ ...branch, id: 'higher', ratingValue: 3, curation: { action: 'prioritize', rankScore: 4, coverImageUrl: null } }),
+  ];
+
+  assert.deepEqual(sortDiscoverCafes(cafes, 'recommended').map(({ id }) => id), ['higher', 'lower']);
+  assert.deepEqual(sortDiscoverCafes(cafes, 'highest-rated').map(({ id }) => id), ['lower', 'higher']);
 });
 
 test('prioritizes recent searches and returns matching suggestions', () => {
