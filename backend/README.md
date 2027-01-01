@@ -70,19 +70,28 @@ type CafeBranch = {
 
 ### `GET /v1/cafes`
 
-Lists **published** café branches only. Results are ordered by `featured` descending, café name ascending, then branch ID ascending.
+Lists **published** café branches only. Search and filters are applied in PostgreSQL before pagination. Results use the requested deterministic sort and café name/branch ID tie-breakers; the default page size is 30.
 
 #### Query parameters
 
 | Parameter | Default | Accepted value | Behavior |
 | --- | --- | --- | --- |
 | `page` | `1` | Digits only; positive safe integer | One-based page number. |
-| `pageSize` | `20` | Digits only; `1` through `100` | Rows per page. |
+| `pageSize` | `30` | Digits only; `1` through `100` | Rows per page; the app always requests 30. |
 | `city` | — | Non-empty string | Exact, case-sensitive city match. |
 | `area` | — | Non-empty string | Exact, case-sensitive area match. |
+| `q` | — | Non-empty string | Searches café, branch, address, area, and city before pagination. |
 | `minRating` | — | Finite number from `0` through `5`, inclusive | Returns rows with `ratingValue >= minRating`; unknown ratings do not match. |
 | `priceLevel` | — | Digits only; integer `1` through `4` | Exact price-level match. |
+| `maxPriceLevel` | — | Digits only; integer `1` through `4` | Returns rows with `priceLevel <= maxPriceLevel`. |
 | `parking` | — | Exactly `true` or `false` in lowercase | Exact parking match; unknown parking values do not match. |
+| `tags` | — | Comma-separated editorial tag slugs | Requires every listed tag. |
+| `openNow` | — | Exactly `true` or `false` in lowercase | Matches published Chennai opening-hours data. |
+| `maxDistanceKm` | — | Number from `0` through `1000` | Requires `latitude` and `longitude`; filters by great-circle distance. |
+| `latitude`, `longitude` | — | Valid coordinate pair | Used for distance filtering and `sortBy=nearest`. |
+| `sortBy` | `recommended` | `recommended`, `nearest`, `highest-rated`, `budget-low`, `budget-high` | Deterministic sort with café name and branch ID tie-breakers; recommended order rotates by the current Chennai date (`Asia/Kolkata`). |
+| `ids` | — | Comma-separated canonical branch UUIDs; at most 500 | Restricts results to saved branch IDs before pagination. An empty value returns no branches. |
+| `minLatitude`, `maxLatitude`, `minLongitude`, `maxLongitude` | — | Valid coordinate bounds, all four together | Restricts results to the visible map bounding box before pagination. |
 
 `city` and `area` reject blank or whitespace-only strings. Their submitted values are otherwise not trimmed. `minRating` accepts values that JavaScript converts to a finite number in the stated range. Leading zeroes are accepted for digit-only integer parameters.
 
@@ -96,6 +105,8 @@ type ListCafesResponse = {
     pageSize: number;
     total: string;
     totalPages: string;
+    hasPrevious: boolean;
+    hasNext: boolean;
   };
 };
 ```
@@ -230,3 +241,21 @@ ADMIN_PASSWORD='use-a-long-local-password' npm run admin:hash
 ```
 
 Copy the printed hash to `ADMIN_PASSWORD_HASH`, remove `ADMIN_PASSWORD` from the environment, and start the backend. Every dashboard mutation requires the server-issued HttpOnly session cookie plus a CSRF token and same-origin request. Dashboard photo approvals still require an explicit review note and usage-permission evidence. Personal-development imports automatically approve imported photos when the backend environment resolves to development (`NODE_ENV=development`; the backend defaults to development when unset). They retain source metadata and leave usage-permission evidence unverified. Production and public-release imports retain their manual approval safeguards. Café publication continues to use the existing database safeguards.
+
+## India Restros dry run
+
+Generate a read-only Chennai photo-first import manifest:
+
+```bash
+npm run import:dry-run
+```
+
+The command discovers Chennai localities (`/api/v1/places?type=locality&parent=city:chennai`), paginates each locality with a 50-result page, detects repeated pages, and persists checkpoints in `PHOTO_FIRST_MANIFEST_PATH` (default `/tmp/cafetch-chennai-photo-first-manifest.json`). A resumed run reuses saved locality pages, search hits, validated details, candidates, and rejections; a legacy manifest without raw search hits is rehydrated once so later runs can resume without repeating completed pages. Details are processed in resumable batches controlled by `INDIARESTROS_DETAIL_BATCH_SIZE` (default 25), with no default detail cap. Set `INDIARESTROS_MAX_LOCALITY_PAGES` or `INDIARESTROS_MAX_DETAILS` only for an intentionally bounded run. Requests default to 90 per minute, below the documented 120-request/IP limit; `INDIARESTROS_RATE_LIMIT_PER_MINUTE` may lower that value but cannot raise it above 119. Each photo URL is fetched and checked for an image content type and decodability with `sharp`; inaccessible, non-image, corrupt, placeholder, or structurally invalid photos are excluded. The report includes locality coverage, unique eligible new cafés, existing matches, duplicates, rejected records, valid/rejected photos, observed rate-limit headers, actual and cumulative request counts, and the documented free/keyless request policy. A passed `photoReview` means accessibility/content/decode validation passed. `usagePermission: unverified` and `editorialReviewRequired` remain until human review confirms source usage rights and publication suitability. It does not write café or photo rows. Do not run the reviewed publish command until the dry-run, licensing, photo, editorial, and coordinate reviews are approved.
+
+### Private personal-use batch preparation
+
+For the private Cafetch application, `import:private-batches` consumes the already validated manifest rather than calling IndiaRestros again or revalidating successful photos. It automatically excludes manifest records already matched to a branch, checks café identity, Chennai address, coordinate sanity, and non-empty validated photo arrays, flags only record-level ambiguities, and creates 50-café batches (39 batches of 50 plus one batch of 26 for the current 1,976-café scope). Every preserved photo in each candidate is imported; there is no cover-photo-only reduction or image re-encoding.
+
+The command is planning-only unless `INDIARESTROS_IMPORT_EXECUTE=true` is set. It requires `PRIVATE_IMPORT_MANIFEST_PATH` and `PRIVATE_IMPORT_CHECKPOINT_PATH`. Executed batches use one database transaction per batch, roll back the entire batch on any error, recheck live source IDs and normalized café identity/address before writing, and persist a `0600` checkpoint containing the manifest SHA-256, batch number, source IDs, imported source IDs, failed source IDs, and timestamp. Execution also requires `INDIARESTROS_PRIVATE_USE_PERMISSION_CONFIRMED=true`; this is an explicit operator acknowledgement, not an assertion made by the code.
+
+IndiaRestros' published API article states that personal and commercial API use is allowed within the request limit and asks clients to cite the restaurant URL. It does **not** grant one blanket license for all photos: underlying source-specific terms still apply, and the article identifies only some data-source licenses. Therefore API personal-use permission is a mandatory prerequisite for execution, and photo/source-rights evidence remains mandatory for the photos actually retained. Public-release licensing approval, independent coordinate verification, and editorial cover-photo selection are optional for this private-development policy but remain required by the public-release flow. Source URLs and attribution metadata are retained in the imported rows.

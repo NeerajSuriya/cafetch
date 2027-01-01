@@ -16,7 +16,10 @@ import { useTheme } from '@/hooks/use-theme';
 export default function MapScreen() {
   const theme = useTheme();
   const { filters, setFilters } = useCafeFilters();
-  const { cafes, isLoading, isRefreshing, hasError, refresh } = useCatalogue();
+  const { cafes, isLoading, isRefreshing, hasError, refresh } = useCatalogue({
+    city: 'Chennai',
+    pageSize: 100,
+  });
   const { location, state: locationState, requestLocation } = useCafeLocation();
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
   const discoverCafes = useMemo(() => cafes.map(toDiscoverCafe), [cafes]);

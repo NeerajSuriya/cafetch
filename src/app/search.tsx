@@ -1,22 +1,24 @@
 import { useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import type { ComponentProps } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
 import { CafeCard } from '@/components/cafe-card';
 import { CafeFilterSheet } from '@/components/cafe-filter-sheet';
+import { CafePagination } from '@/components/cafe-pagination';
 import { CafeSearchBar } from '@/components/cafe-search-bar';
 import { ThemedText } from '@/components/themed-text';
 import { ScreenContainer } from '@/components/ui/screen-container';
 import {
   countActiveDiscoverFilters,
   getSearchSuggestions,
-  searchDiscoverCafes,
+  paginateDiscoverCafes,
   toDiscoverCafe,
 } from '@/features/discover/cafe-view-model';
+import { applyCatalogueCuration } from '@/features/curation/catalogue-curation';
 import { useCafeLocation } from '@/hooks/use-cafe-location';
-import { useCatalogue } from '@/hooks/use-catalogue';
+import { CATALOGUE_PAGE_SIZE, useCatalogue } from '@/hooks/use-catalogue';
 import { useCafeFilters } from '@/hooks/use-cafe-filters';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useRecentSearches } from '@/hooks/use-recent-searches';
@@ -34,17 +36,38 @@ export default function SearchScreen() {
   const selectedArea = Array.isArray(areaParam) ? areaParam[0] : areaParam;
   const theme = useTheme();
   const { filters, setFilters } = useCafeFilters();
-  const { cafes, isLoading, isRefreshing, hasError, refresh } = useCatalogue();
   const { location, state: locationState, requestLocation } = useCafeLocation();
   const { recentSearches, rememberSearch } = useRecentSearches();
+  const listRef = useRef<FlatList<ReturnType<typeof toDiscoverCafe>>>(null);
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
   const [query, setQuery] = useState(selectedArea ?? '');
+  const [page, setPage] = useState(1);
   const debouncedQuery = useDebouncedValue(query);
-  const discoverCafes = useMemo(() => cafes.map(toDiscoverCafe), [cafes]);
+  const tagFilter = filters.aestheticTags.join(',');
+  const hasLocation = location !== null;
+  const { cafes, isLoading, isRefreshing, hasError, refresh } = useCatalogue({
+    city: 'Chennai',
+    area: selectedArea,
+    q: debouncedQuery.trim() || undefined,
+    loadAll: true,
+    minRating: filters.minRating ?? undefined,
+    maxPriceLevel: filters.maxPriceLevel ?? undefined,
+    maxDistanceKm: hasLocation ? filters.maxDistanceKm ?? undefined : undefined,
+    tags: tagFilter || undefined,
+    parking: filters.parkingOnly ? true : undefined,
+    openNow: filters.openNow ? true : undefined,
+    latitude: location?.latitude,
+    longitude: location?.longitude,
+    sortBy: hasLocation || filters.sortBy !== 'nearest' ? filters.sortBy : 'recommended',
+  });
+  const discoverCafes = useMemo(
+    () => applyCatalogueCuration(cafes).map(toDiscoverCafe),
+    [cafes]
+  );
   const activeFilterCount = countActiveDiscoverFilters(filters);
-  const results = useMemo(
-    () => searchDiscoverCafes(discoverCafes, filters, debouncedQuery, location),
-    [debouncedQuery, discoverCafes, filters, location]
+  const { data: results, pagination } = useMemo(
+    () => paginateDiscoverCafes(discoverCafes, page, CATALOGUE_PAGE_SIZE),
+    [discoverCafes, page]
   );
   const suggestions = useMemo(
     () => getSearchSuggestions(discoverCafes, query, recentSearches),
@@ -52,6 +75,11 @@ export default function SearchScreen() {
   );
   const activeLabels = getActiveCafeFilterLabels(filters);
   const normalizedQuery = debouncedQuery.trim().toLowerCase();
+
+  useEffect(() => {
+    setPage(1);
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [debouncedQuery, selectedArea, filters.minRating, filters.maxPriceLevel, filters.maxDistanceKm, tagFilter, filters.parkingOnly, filters.openNow, filters.sortBy, location?.latitude, location?.longitude]);
 
   useEffect(() => {
     if (selectedArea !== undefined) setQuery(selectedArea);
@@ -153,8 +181,8 @@ export default function SearchScreen() {
         </ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
           {normalizedQuery
-            ? `${results.length} ${results.length === 1 ? 'café' : 'cafés'} for “${debouncedQuery.trim()}”`
-            : `${results.length} ${results.length === 1 ? 'café' : 'cafés'} · browse all of our Chennai picks`}
+            ? `${pagination.total} ${pagination.total === '1' ? 'café' : 'cafés'} for “${debouncedQuery.trim()}”`
+            : `${pagination.total} ${pagination.total === '1' ? 'café' : 'cafés'} · browse all of our Chennai picks`}
           {activeFilterCount > 0 ? ` · ${activeFilterCount} active` : ''}
         </ThemedText>
         {isRefreshing && cafes.length > 0 ? (
@@ -167,10 +195,23 @@ export default function SearchScreen() {
   return (
     <ScreenContainer>
       <FlatList
+        ref={listRef}
         data={results}
         keyExtractor={(cafe) => cafe.id}
         renderItem={({ item }) => <CafeCard cafe={item} location={location} />}
         ListHeaderComponent={header}
+        ListFooterComponent={
+          <CafePagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            hasPrevious={pagination.hasPrevious}
+            hasNext={pagination.hasNext}
+            onPageChange={(nextPage) => {
+              setPage(nextPage);
+              listRef.current?.scrollToOffset({ offset: 0, animated: true });
+            }}
+          />
+        }
         ListEmptyComponent={
           isLoading ? (
             <View style={[styles.emptyState, { borderColor: theme.border }]}>
@@ -212,7 +253,7 @@ export default function SearchScreen() {
         filters={filters}
         setFilters={setFilters}
         activeFilterCount={activeFilterCount}
-        resultCount={results.length}
+        resultCount={Number(pagination.total) || 0}
         onClose={() => setFilterSheetVisible(false)}
       />
     </ScreenContainer>

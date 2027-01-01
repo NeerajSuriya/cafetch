@@ -8,13 +8,14 @@
     "scheme": "cafetch",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/images/icon.png"
     },
     "android": {
+      "icon": "./assets/images/android-icon-legacy.png",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "backgroundColor": "#FCF4EA",
         "backgroundImage": "./assets/images/android-icon-background.png",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
@@ -26,7 +27,16 @@
     },
     "web": {
       "output": "server",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/favicon.png",
+      "name": "Cafetch",
+      "shortName": "Cafetch",
+      "themeColor": "#FCF4EA",
+      "backgroundColor": "#FCF4EA",
+      "splash": {
+        "backgroundColor": "#FCF4EA",
+        "image": "./assets/images/splash-symbol.png",
+        "resizeMode": "contain"
+      }
     },
     "plugins": [
       "expo-router",
@@ -39,9 +49,14 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "backgroundColor": "#FCF4EA",
+          "image": "./assets/images/splash-symbol.png",
+          "imageWidth": 260,
+          "resizeMode": "contain",
+          "dark": {
+            "backgroundColor": "#1F1712",
+            "image": "./assets/images/splash-symbol-dark.png"
+          }
         }
       ],
       [

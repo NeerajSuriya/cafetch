@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import {
   FlatList,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -30,7 +31,7 @@ type PhotoGalleryModalProps = {
 };
 
 export function PhotoGalleryModal({ initialIndex = 0, onClose, onIndexChange, photos, visible }: PhotoGalleryModalProps) {
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const safeInitialIndex = Math.min(Math.max(initialIndex, 0), Math.max(photos.length - 1, 0));
   const safeCurrentIndex = Math.min(currentIndex, Math.max(photos.length - 1, 0));
@@ -62,6 +63,7 @@ export function PhotoGalleryModal({ initialIndex = 0, onClose, onIndexChange, ph
         </Pressable>
         <FlatList
           data={photos}
+          style={styles.gallery}
           horizontal
           pagingEnabled
           initialScrollIndex={safeInitialIndex}
@@ -71,9 +73,10 @@ export function PhotoGalleryModal({ initialIndex = 0, onClose, onIndexChange, ph
           keyExtractor={(photo, index) => `fullscreen-${photo.id ?? photo.imageUrl}-${index}`}
           showsHorizontalScrollIndicator={false}
           getItemLayout={(_data, index) => ({ length: windowWidth, offset: windowWidth * index, index })}
+          onScroll={updatePhotoIndex}
           onMomentumScrollEnd={updatePhotoIndex}
           renderItem={({ item, index }) => (
-            <View style={{ width: windowWidth }}>
+            <View style={{ width: windowWidth, height: windowHeight }}>
               <ZoomablePhoto uri={item.imageUrl} isVisible={index === safeCurrentIndex} />
             </View>
           )}
@@ -97,7 +100,25 @@ type ZoomablePhotoProps = {
   isVisible: boolean;
 };
 
-function ZoomablePhoto({ isVisible, uri }: ZoomablePhotoProps) {
+function ZoomablePhoto(props: ZoomablePhotoProps) {
+  if (Platform.OS === 'web') {
+    return (
+      <View style={styles.zoomViewport}>
+        <CafeImage
+          uri={props.uri}
+          contentFit="contain"
+          loading={props.isVisible ? 'eager' : 'lazy'}
+          priority={props.isVisible ? 'high' : 'low'}
+          style={styles.fullscreenImage}
+        />
+      </View>
+    );
+  }
+
+  return <NativeZoomablePhoto {...props} />;
+}
+
+function NativeZoomablePhoto({ isVisible, uri }: ZoomablePhotoProps) {
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
   const pinch = Gesture.Pinch()
@@ -136,6 +157,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#000000',
     justifyContent: 'center',
+  },
+  gallery: {
+    flex: 1,
   },
   zoomViewport: {
     width: '100%',

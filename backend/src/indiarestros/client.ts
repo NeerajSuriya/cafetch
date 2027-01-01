@@ -1,3 +1,4 @@
+import { RequestRateLimiter } from './request-rate-limiter';
 import type {
   IndiaRestrosRestaurantListResponse,
   IndiaRestrosRestaurantDetail,
@@ -10,46 +11,67 @@ export interface IndiaRestrosClientOptions {
   maxRetries?: number;
   retryDelayMs?: number;
   rateLimitPerMinute?: number;
+  rateLimiter?: RequestRateLimiter;
 }
+
+export type IndiaRestrosUsageSnapshot = {
+  logicalRequests: number;
+  requestCount: number;
+  retryCount: number;
+  rateLimitResponses: number;
+  operations: Record<string, number>;
+  observedHeaders: Record<string, string>;
+};
 
 export class IndiaRestrosClient {
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly retryDelayMs: number;
-  private readonly rateLimitPerMinute: number;
-  private requestTimestamps: number[] = [];
+  private readonly rateLimiter: RequestRateLimiter;
+  private logicalRequests = 0;
+  private requestCount = 0;
+  private retryCount = 0;
+  private rateLimitResponses = 0;
+  private readonly operations = new Map<string, number>();
+  private readonly observedHeaders = new Map<string, string>();
 
   constructor(options: IndiaRestrosClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? 'https://indiarestros.com/api/v1';
     this.timeoutMs = options.timeoutMs ?? 10000;
     this.maxRetries = options.maxRetries ?? 3;
     this.retryDelayMs = options.retryDelayMs ?? 1000;
-    this.rateLimitPerMinute = options.rateLimitPerMinute ?? 120;
+    this.rateLimiter = options.rateLimiter ?? new RequestRateLimiter(options.rateLimitPerMinute ?? 120);
   }
 
-  private async enforceRateLimit(): Promise<void> {
-    const now = Date.now();
-    this.requestTimestamps = this.requestTimestamps.filter(
-      (ts) => now - ts < 60000
-    );
+  private enforceRateLimit(): Promise<void> {
+    return this.rateLimiter.acquire();
+  }
 
-    if (this.requestTimestamps.length >= this.rateLimitPerMinute) {
-      const oldest = this.requestTimestamps[0];
-      if (oldest !== undefined) {
-        const waitMs = 60000 - (now - oldest) + 100;
-        await new Promise((resolve) => setTimeout(resolve, waitMs));
+  private recordResponseHeaders(headers: Headers): void {
+    for (const [name, value] of headers) {
+      const lowerName = name.toLowerCase();
+      if (
+        lowerName === 'ratelimit-policy' ||
+        lowerName === 'retry-after' ||
+        lowerName.includes('ratelimit') ||
+        lowerName.includes('quota') ||
+        lowerName.includes('cost')
+      ) {
+        this.observedHeaders.set(lowerName, value);
       }
     }
-
-    this.requestTimestamps.push(Date.now());
   }
 
-  private async fetchWithRetry<T>(url: string): Promise<T> {
+  private async fetchWithRetry<T>(url: string, operation: string): Promise<T> {
+    this.logicalRequests++;
+    this.operations.set(operation, (this.operations.get(operation) ?? 0) + 1);
     let lastError: Error | undefined;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      if (attempt > 0) this.retryCount++;
       await this.enforceRateLimit();
+      this.requestCount++;
 
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -64,8 +86,10 @@ export class IndiaRestrosClient {
         });
 
         clearTimeout(timeoutId);
+        this.recordResponseHeaders(response.headers);
 
         if (response.status === 429) {
+          this.rateLimitResponses++;
           const retryAfter = response.headers.get('Retry-After');
           const waitMs = retryAfter
             ? Number(retryAfter) * 1000
@@ -133,14 +157,14 @@ export class IndiaRestrosClient {
     if (params.format) searchParams.set('format', params.format);
 
     const url = `${this.baseUrl}/restaurants?${searchParams.toString()}`;
-    return this.fetchWithRetry<IndiaRestrosRestaurantListResponse>(url);
+    return this.fetchWithRetry<IndiaRestrosRestaurantListResponse>(url, 'searchRestaurants');
   }
 
   async getRestaurant(
     id: string
   ): Promise<IndiaRestrosRestaurantDetail> {
     const url = `${this.baseUrl}/restaurants/${encodeURIComponent(id)}`;
-    return this.fetchWithRetry<IndiaRestrosRestaurantDetail>(url);
+    return this.fetchWithRetry<IndiaRestrosRestaurantDetail>(url, 'getRestaurant');
   }
 
   async listPlaces(params: {
@@ -155,7 +179,18 @@ export class IndiaRestrosClient {
       searchParams.set('limit', String(params.limit));
 
     const url = `${this.baseUrl}/places?${searchParams.toString()}`;
-    return this.fetchWithRetry<IndiaRestrosPlacesResponse>(url);
+    return this.fetchWithRetry<IndiaRestrosPlacesResponse>(url, 'listPlaces');
+  }
+
+  getUsageSnapshot(): IndiaRestrosUsageSnapshot {
+    return {
+      logicalRequests: this.logicalRequests,
+      requestCount: this.requestCount,
+      retryCount: this.retryCount,
+      rateLimitResponses: this.rateLimitResponses,
+      operations: Object.fromEntries(this.operations),
+      observedHeaders: Object.fromEntries(this.observedHeaders),
+    };
   }
 }
 

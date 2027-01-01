@@ -18,6 +18,24 @@ function mockDatabase() {
   return database;
 }
 
+test('reporting and personal-hide routes require user or admin authentication', async () => {
+  const previousUsername = process.env.ADMIN_USERNAME;
+  const previousPasswordHash = process.env.ADMIN_PASSWORD_HASH;
+  process.env.ADMIN_USERNAME = 'admin';
+  process.env.ADMIN_PASSWORD_HASH = await hashAdminPassword('test-password-12345');
+  const app = buildApp({ database: mockDatabase(), logger: false });
+  try {
+    assert.equal((await app.inject({ method: 'GET', url: '/v1/me/hides' })).statusCode, 401);
+    assert.equal((await app.inject({ method: 'GET', url: '/admin/api/reports' })).statusCode, 401);
+  } finally {
+    await app.close();
+    if (previousUsername === undefined) delete process.env.ADMIN_USERNAME;
+    else process.env.ADMIN_USERNAME = previousUsername;
+    if (previousPasswordHash === undefined) delete process.env.ADMIN_PASSWORD_HASH;
+    else process.env.ADMIN_PASSWORD_HASH = previousPasswordHash;
+  }
+});
+
 test('admin routes require a session and CSRF token for mutations', async () => {
   const previousUsername = process.env.ADMIN_USERNAME;
   const previousPasswordHash = process.env.ADMIN_PASSWORD_HASH;

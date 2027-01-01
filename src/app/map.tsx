@@ -1,18 +1,12 @@
-import { router } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Pressable, StyleSheet, View } from 'react-native';
-import {
-  Camera,
-  GeoJSONSource,
-  Layer,
-  Map as MapLibreView,
-  Marker,
-  type CameraRef,
-} from '@maplibre/maplibre-react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import Constants, { AppOwnership } from 'expo-constants';
+import { Link } from 'expo-router';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { Linking, FlatList, Pressable, StyleSheet, View } from 'react-native';
 
 import { CafeFilterSheet } from '@/components/cafe-filter-sheet';
 import { ThemedText } from '@/components/themed-text';
+import { ScreenContainer } from '@/components/ui/screen-container';
+import { Surface } from '@/components/ui/surface';
 import { filterDiscoverCafes, toDiscoverCafe, countActiveDiscoverFilters } from '@/features/discover/cafe-view-model';
 import { mapCafeName, toMappableCafes } from '@/features/map-cafes';
 import { useCafeLocation } from '@/hooks/use-cafe-location';
@@ -20,179 +14,107 @@ import { useCatalogue } from '@/hooks/use-catalogue';
 import { useCafeFilters } from '@/hooks/use-cafe-filters';
 import { useTheme } from '@/hooks/use-theme';
 
-const openFreeMapStyle = 'https://tiles.openfreemap.org/styles/liberty';
-const chennaiCenter: [number, number] = [80.2707, 13.0827];
-const chennaiZoom = 11;
-
-export default function MapScreen() {
+function ExpoGoMapScreen() {
   const theme = useTheme();
-  const cameraRef = useRef<CameraRef>(null);
   const { filters, setFilters } = useCafeFilters();
-  const { cafes, isLoading, isRefreshing, hasError, refresh } = useCatalogue();
+  const { cafes, isLoading, isRefreshing, hasError, refresh } = useCatalogue({
+    city: 'Chennai',
+    pageSize: 100,
+  });
   const { location, state: locationState, requestLocation } = useCafeLocation();
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
-  const [showUserLocation, setShowUserLocation] = useState(false);
   const discoverCafes = useMemo(() => cafes.map(toDiscoverCafe), [cafes]);
   const filteredIds = useMemo(
     () => new Set(filterDiscoverCafes(discoverCafes, filters, location).map((cafe) => cafe.id)),
     [discoverCafes, filters, location]
   );
-  const visibleCafes = useMemo(
-    () => cafes.filter((cafe) => filteredIds.has(cafe.id)),
-    [cafes, filteredIds]
-  );
+  const visibleCafes = useMemo(() => cafes.filter((cafe) => filteredIds.has(cafe.id)), [cafes, filteredIds]);
   const mappableCafes = useMemo(() => toMappableCafes(visibleCafes), [visibleCafes]);
-  const cafeLabelData = useMemo(
-    () => ({
-      type: 'FeatureCollection' as const,
-      features: mappableCafes.map((cafe) => ({
-        type: 'Feature' as const,
-        id: cafe.id,
-        properties: { name: mapCafeName(cafe) },
-        geometry: {
-          type: 'Point' as const,
-          coordinates: [cafe.longitude, cafe.latitude] as [number, number],
-        },
-      })),
-    }),
-    [mappableCafes]
-  );
   const missingCoordinateCount = visibleCafes.length - mappableCafes.length;
   const activeFilterCount = countActiveDiscoverFilters(filters);
 
   useEffect(() => {
-    if (location && showUserLocation) {
-      cameraRef.current?.easeTo({
-        center: [location.longitude, location.latitude],
-        zoom: 14,
-        duration: 400,
-      });
+    if ((filters.maxDistanceKm !== null || filters.sortBy === 'nearest') && !location && !locationState) {
+      void requestLocation();
     }
-  }, [location, showUserLocation]);
-
-  const centerOnCurrentLocation = async () => {
-    setShowUserLocation(true);
-    const nextLocation = await requestLocation();
-    if (nextLocation) {
-      cameraRef.current?.easeTo({
-        center: [nextLocation.longitude, nextLocation.latitude],
-        zoom: 14,
-        duration: 400,
-      });
-    }
-  };
-
-  const stateMessage =
-    locationState === 'denied'
-      ? 'Location permission was denied. Café markers are still available.'
-      : locationState === 'unavailable'
-        ? 'Location services are unavailable. Café markers are still available.'
-        : locationState === 'error'
-          ? 'Couldn’t get your location. Please try again.'
-          : null;
+  }, [filters.maxDistanceKm, filters.sortBy, location, locationState, requestLocation]);
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
-      <MapLibreView
-        mapStyle={openFreeMapStyle}
-        attribution
-        logo
-        style={StyleSheet.absoluteFill}>
-        <Camera initialViewState={{ center: chennaiCenter, zoom: chennaiZoom }} ref={cameraRef} />
-        <GeoJSONSource id="cafe-labels" data={cafeLabelData}>
-          <Layer
-            id="cafe-name-labels"
-            type="symbol"
-            minzoom={17}
-            layout={{
-              'text-field': ['get', 'name'],
-              'text-font': ['Noto Sans Regular'],
-              'text-size': 14,
-              'text-anchor': 'left',
-              'text-offset': [1.2, 0],
-              'text-allow-overlap': false,
-              'text-ignore-placement': false,
-            }}
-            paint={{
-              'text-color': theme.text,
-              'text-halo-color': theme.surface,
-              'text-halo-width': 2,
-              'text-halo-blur': 0.2,
-            }}
-          />
-        </GeoJSONSource>
-        {mappableCafes.map((cafe) => (
-          <Marker
-            key={cafe.id}
-            id={cafe.id}
-            lngLat={[cafe.longitude, cafe.latitude]}
-            onPress={() => router.push({ pathname: '/cafe/[id]', params: { id: cafe.id } })}>
-            <View style={[styles.marker, { backgroundColor: theme.accent, borderColor: theme.surface }]} />
-          </Marker>
-        ))}
-        {showUserLocation && location ? (
-          <Marker id="user-location" lngLat={[location.longitude, location.latitude]}>
-            <View style={[styles.userLocationMarker, { backgroundColor: theme.primary, borderColor: theme.surface }]} />
-          </Marker>
-        ) : null}
-      </MapLibreView>
-
-      <SafeAreaView edges={['top']} pointerEvents="box-none" style={styles.overlay}>
-        <View style={[styles.header, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <View>
-            <ThemedText type="title" style={styles.title}>Café Map</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              {mappableCafes.length} of {cafes.length} cafés shown
-            </ThemedText>
-          </View>
-          <View style={styles.headerActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Open filters, ${activeFilterCount} active`}
-              onPress={() => setFilterSheetVisible(true)}
-              style={[styles.smallButton, { borderColor: theme.border, backgroundColor: theme.backgroundSelected }]}>
-              <ThemedText type="small">Filters · {activeFilterCount}</ThemedText>
+    <ScreenContainer>
+      <FlatList
+        data={mappableCafes}
+        keyExtractor={(cafe) => cafe.id}
+        renderItem={({ item: cafe }) => (
+          <Link href={{ pathname: '/cafe/[id]', params: { id: cafe.id } }} asChild>
+            <Pressable accessibilityRole="button" accessibilityLabel={`View details for ${mapCafeName(cafe)}`}>
+              <Surface style={[styles.cafe, { borderColor: theme.border }]}>
+                <ThemedText type="subtitle">{mapCafeName(cafe)}</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  {[cafe.area, cafe.city].filter(Boolean).join(' · ')}
+                </ThemedText>
+              </Surface>
             </Pressable>
+          </Link>
+        )}
+        ListHeaderComponent={
+          <>
+            <ThemedText type="small" themeColor="accent" style={styles.eyebrow}>CAFÉ MAP / CHENNAI</ThemedText>
+            <View style={styles.titleRow}>
+              <View style={styles.titleCopy}>
+                <ThemedText type="title">Café Map</ThemedText>
+                <ThemedText type="default" themeColor="textSecondary" style={styles.subtitle}>
+                  Browse {mappableCafes.length} cafés with published locations.
+                </ThemedText>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setFilterSheetVisible(true)}
+                style={[styles.filterButton, { backgroundColor: theme.backgroundSelected, borderColor: theme.accent }]}>
+                <ThemedText type="small">Filters · {activeFilterCount}</ThemedText>
+              </Pressable>
+            </View>
             <Pressable
-              accessibilityLabel="Use my location"
-              accessibilityRole="button"
-              onPress={() => void centerOnCurrentLocation()}
-              style={[styles.locationButton, { backgroundColor: theme.primary }]}>
-              <ThemedText type="small" themeColor="textOnPrimary">Locate</ThemedText>
+              accessibilityRole="link"
+              accessibilityLabel="Open OpenStreetMap attribution and license"
+              onPress={() => void Linking.openURL('https://www.openstreetmap.org/copyright')}
+              style={styles.attribution}>
+              <ThemedText type="small" themeColor="textSecondary">Location data © OpenStreetMap contributors · ODbL 1.0</ThemedText>
             </Pressable>
-          </View>
-        </View>
-
-        <Pressable
-          accessibilityRole="link"
-          accessibilityLabel="Open OpenFreeMap attribution and license"
-          onPress={() => void Linking.openURL('https://openfreemap.org/')}
-          style={styles.attribution}>
-          <ThemedText type="small" themeColor="textSecondary">
-            OpenFreeMap © OpenMapTiles · Data from OpenStreetMap
-          </ThemedText>
-        </Pressable>
-
-        {stateMessage ? (
-          <View style={[styles.notice, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <ThemedText type="small" themeColor="textSecondary">{stateMessage}</ThemedText>
-          </View>
-        ) : null}
-
-        {isLoading ? (
-          <MapNotice title="Loading cafés…" />
-        ) : hasError && cafes.length === 0 ? (
-          <MapNotice title="Couldn’t load cafés" actionLabel="Retry" onAction={() => void refresh()} />
-        ) : cafes.length === 0 ? (
-          <MapNotice title="No cafés yet" detail="Check back soon for new Chennai picks." />
-        ) : visibleCafes.length === 0 ? (
-          <MapNotice title="No cafés match" detail="Try adjusting the active filters." />
-        ) : missingCoordinateCount > 0 ? (
-          <MapNotice title={`${missingCoordinateCount} ${missingCoordinateCount === 1 ? 'café is' : 'cafés are'} missing a map location`} />
-        ) : isRefreshing ? (
-          <MapNotice title="Refreshing catalogue…" />
-        ) : null}
-      </SafeAreaView>
+            {filters.maxDistanceKm !== null && !location ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                {locationState ? 'Location is unavailable, so distance results are hidden.' : 'Getting your location for distance results…'}
+              </ThemedText>
+            ) : null}
+            {isRefreshing && cafes.length > 0 ? <ThemedText type="small" themeColor="textSecondary">Refreshing catalogue…</ThemedText> : null}
+            {missingCoordinateCount > 0 ? (
+              <ThemedText type="small" themeColor="textSecondary" style={styles.missingCoordinates}>
+                {missingCoordinateCount} {missingCoordinateCount === 1 ? 'café is' : 'cafés are'} missing a map location.
+              </ThemedText>
+            ) : null}
+          </>
+        }
+        ListEmptyComponent={
+          isLoading ? (
+            <MapState title="Loading cafés…" />
+          ) : hasError && cafes.length === 0 ? (
+            <MapState title="Couldn’t load cafés" actionLabel="Retry" onAction={() => void refresh()} />
+          ) : cafes.length === 0 ? (
+            <MapState title="No cafés yet" detail="Check back soon for new Chennai picks." />
+          ) : visibleCafes.length === 0 ? (
+            <MapState title="No cafés match" detail="Try adjusting the active filters." />
+          ) : (
+            <MapState title="No map locations yet" detail="These cafés don’t have coordinates yet." />
+          )
+        }
+        contentContainerStyle={styles.content}
+        ItemSeparatorComponent={() => <View style={styles.separator} />}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        refreshing={isRefreshing && cafes.length > 0}
+        onRefresh={() => void refresh()}
+        showsVerticalScrollIndicator={false}
+      />
       <CafeFilterSheet
         visible={filterSheetVisible}
         filters={filters}
@@ -201,39 +123,57 @@ export default function MapScreen() {
         resultCount={visibleCafes.length}
         onClose={() => setFilterSheetVisible(false)}
       />
-    </View>
+    </ScreenContainer>
   );
 }
 
-type MapNoticeProps = { title: string; detail?: string; actionLabel?: string; onAction?: () => void };
+type MapStateProps = { title: string; detail?: string; actionLabel?: string; onAction?: () => void };
 
-function MapNotice({ title, detail, actionLabel, onAction }: MapNoticeProps) {
+function MapState({ title, detail, actionLabel, onAction }: MapStateProps) {
   const theme = useTheme();
   return (
-    <View style={[styles.notice, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-      <ThemedText type="subtitle" style={styles.noticeTitle}>{title}</ThemedText>
+    <Surface style={[styles.state, { borderColor: theme.border }]}>
+      <ThemedText type="subtitle">{title}</ThemedText>
       {detail ? <ThemedText type="small" themeColor="textSecondary">{detail}</ThemedText> : null}
       {actionLabel && onAction ? (
         <Pressable accessibilityRole="button" onPress={onAction} style={[styles.retryButton, { backgroundColor: theme.primary }]}>
           <ThemedText type="small" themeColor="textOnPrimary">{actionLabel}</ThemedText>
         </Pressable>
       ) : null}
-    </View>
+    </Surface>
   );
 }
 
+function loadNativeMapScreen(): ComponentType | null {
+  if (Constants.appOwnership === AppOwnership.Expo) return null;
+
+  // Expo Go does not ship MLRNCameraModule, so keep MapLibre out of its evaluated module graph.
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- runtime-gated to standalone native builds
+    return require('../components/native-map-screen').default as ComponentType;
+  } catch (error) {
+    console.warn('[Cafetch] Native MapLibre is unavailable; using the Expo Go map fallback.', error);
+    return null;
+  }
+}
+
+const NativeMapScreen = loadNativeMapScreen();
+
+export default function MapScreen() {
+  return NativeMapScreen ? <NativeMapScreen /> : <ExpoGoMapScreen />;
+}
+
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  overlay: { flex: 1, paddingHorizontal: 16, paddingTop: 12 },
-  header: { alignItems: 'center', borderWidth: 1, borderRadius: 20, flexDirection: 'row', justifyContent: 'space-between', padding: 14 },
-  title: { fontSize: 24, lineHeight: 29 },
-  headerActions: { alignItems: 'center', flexDirection: 'row', gap: 6 },
-  smallButton: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 9, paddingVertical: 9 },
-  locationButton: { borderRadius: 14, paddingHorizontal: 11, paddingVertical: 10 },
-  attribution: { alignSelf: 'center', marginTop: 10, paddingHorizontal: 4 },
-  marker: { borderWidth: 3, borderRadius: 10, height: 20, width: 20 },
-  userLocationMarker: { borderWidth: 3, borderRadius: 9, height: 18, width: 18 },
-  notice: { alignSelf: 'center', borderWidth: 1, borderRadius: 16, gap: 6, marginTop: 12, maxWidth: 420, padding: 16, width: '100%' },
-  noticeTitle: { fontSize: 18, lineHeight: 24 },
-  retryButton: { alignSelf: 'flex-start', borderRadius: 14, marginTop: 4, paddingHorizontal: 14, paddingVertical: 9 },
+  content: { gap: 10, paddingBottom: 24 },
+  eyebrow: { letterSpacing: 1.2 },
+  titleRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 },
+  titleCopy: { flex: 1, gap: 4 },
+  subtitle: { marginTop: -2 },
+  filterButton: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 11, paddingVertical: 9 },
+  attribution: { marginTop: -2, paddingVertical: 4 },
+  state: { borderWidth: 1, gap: 6, marginTop: 10, padding: 20 },
+  retryButton: { alignSelf: 'flex-start', borderRadius: 14, marginTop: 6, paddingHorizontal: 14, paddingVertical: 9 },
+  missingCoordinates: { marginTop: 2 },
+  separator: { height: 10 },
+  cafe: { borderWidth: 1, padding: 16 },
 });

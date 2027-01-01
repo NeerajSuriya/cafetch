@@ -8,6 +8,7 @@ import { CatalogueProvider } from '@/hooks/use-catalogue';
 import { CafeFiltersProvider } from '@/hooks/use-cafe-filters';
 import { CafeLocationProvider } from '@/hooks/use-cafe-location';
 import { FavoritesProvider } from '@/hooks/use-favorites';
+import { CafeModerationProvider } from '@/hooks/use-cafe-moderation';
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
@@ -20,10 +21,12 @@ export default function RootLayout() {
         <CafeLocationProvider>
           <CatalogueProvider>
             <FavoritesProvider>
+              <CafeModerationProvider>
               <CafeFiltersProvider>
                 <Stack screenOptions={{ headerShown: false }} />
                 <AppTabs />
               </CafeFiltersProvider>
+              </CafeModerationProvider>
             </FavoritesProvider>
           </CatalogueProvider>
         </CafeLocationProvider>

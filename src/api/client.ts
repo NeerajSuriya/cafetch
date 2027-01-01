@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
 export type HealthResponse = {
   status: 'ok';
 };
@@ -39,6 +41,10 @@ export type CafeBranch = {
   primaryPhoto: CafePhotoSummary | null;
   photos: CafePhotoSummary[];
   tags: EditorialTag[];
+  moderation?: {
+    globalVisibility: 'visible' | 'hidden';
+    coverImageUrl: string | null;
+  };
 };
 
 export type Photo = {
@@ -62,6 +68,8 @@ export type ListCafesResponse = {
     pageSize: number;
     total: string;
     totalPages: string;
+    hasPrevious?: boolean;
+    hasNext?: boolean;
   };
 };
 
@@ -84,9 +92,22 @@ export type ListCafesParameters = {
   pageSize?: number;
   city?: string;
   area?: string;
+  q?: string;
   minRating?: number;
   priceLevel?: 1 | 2 | 3 | 4;
+  maxPriceLevel?: 1 | 2 | 3 | 4;
   parking?: boolean;
+  tags?: string;
+  openNow?: boolean;
+  maxDistanceKm?: number;
+  latitude?: number;
+  longitude?: number;
+  sortBy?: 'recommended' | 'nearest' | 'highest-rated' | 'budget-low' | 'budget-high';
+  ids?: string;
+  minLatitude?: number;
+  maxLatitude?: number;
+  minLongitude?: number;
+  maxLongitude?: number;
 };
 
 type QueryParameters = Record<string, string | number | boolean | undefined>;
@@ -166,10 +187,24 @@ const requestTimeoutMs = 15_000;
 const requestRetryCount = 2;
 const requestRetryDelayMs = 1_000;
 const responseCacheTtlMs = 30_000;
+const responseCacheLimit = 6;
 const responseCache = new Map<string, { expiresAt: number; value: unknown }>();
 const pendingRequests = new Map<string, Promise<unknown>>();
+const AUTH_TOKEN_KEY = 'cafetch.user-session-token';
 
-async function fetchWithTimeout(url: string): Promise<Response> {
+export function clearApiCache(): void {
+  responseCache.clear();
+}
+
+export type CafeUser = { id: string; username: string };
+export type AuthResponse = { data: { user: CafeUser; token: string; expiresAt: string } };
+export type ReportReason = 'not-suitable' | 'incorrect-cover' | 'incorrect-information' | 'permanently-closed' | 'other';
+
+async function authToken() {
+  try { return await AsyncStorage.getItem(AUTH_TOKEN_KEY); } catch { return null; }
+}
+
+async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
   const controller = typeof AbortController === 'undefined' ? undefined : new AbortController();
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
@@ -181,7 +216,7 @@ async function fetchWithTimeout(url: string): Promise<Response> {
       }, requestTimeoutMs);
     });
 
-    return await Promise.race([fetch(url, controller ? { signal: controller.signal } : undefined), timeout]);
+    return await Promise.race([fetch(url, { ...init, ...(controller ? { signal: controller.signal } : {}) }), timeout]);
   } catch (error) {
     if (error instanceof ApiTimeoutError) {
       throw error;
@@ -258,13 +293,16 @@ async function get<T>(path: string, query?: QueryParameters, cacheTtlMs = 0): Pr
     throw error;
   }
 
-  console.log('[Cafetch API] request', { url });
-
   const now = Date.now();
   const cached = responseCache.get(url);
 
   if (cacheTtlMs > 0 && cached && cached.expiresAt > now) {
+    responseCache.delete(url);
+    responseCache.set(url, cached);
     return cached.value as T;
+  }
+  if (cached) {
+    responseCache.delete(url);
   }
 
   const pending = pendingRequests.get(url);
@@ -276,13 +314,13 @@ async function get<T>(path: string, query?: QueryParameters, cacheTtlMs = 0): Pr
     for (let attempt = 0; attempt <= requestRetryCount; attempt += 1) {
       try {
         const response = await fetchWithTimeout(url);
-
         if (!response.ok) {
           throw new ApiError(response.status);
         }
 
         try {
-          return (await response.json()) as T;
+          const value = (await response.json()) as T;
+          return value;
         } catch {
           throw new ApiError(response.status, 'The API returned an invalid response.');
         }
@@ -303,7 +341,13 @@ async function get<T>(path: string, query?: QueryParameters, cacheTtlMs = 0): Pr
   try {
     const value = await request;
     if (cacheTtlMs > 0) {
+      responseCache.delete(url);
       responseCache.set(url, { expiresAt: Date.now() + cacheTtlMs, value });
+      while (responseCache.size > responseCacheLimit) {
+        const oldest = responseCache.keys().next().value;
+        if (oldest === undefined) break;
+        responseCache.delete(oldest);
+      }
     }
     return value;
   } catch (error) {
@@ -312,6 +356,28 @@ async function get<T>(path: string, query?: QueryParameters, cacheTtlMs = 0): Pr
   } finally {
     pendingRequests.delete(url);
   }
+}
+
+async function mutate<T>(path: string, method: 'GET' | 'POST' | 'DELETE', body?: unknown): Promise<T> {
+  let url: string;
+  try { url = buildApiUrl(path); } catch (error) { logApiFailure(error, path); throw error; }
+  const token = await authToken();
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetchWithTimeout(url, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new ApiError(response.status, data?.error?.message || `Request failed (HTTP ${response.status}).`);
+  return data as T;
+}
+
+async function saveAuthResponse(response: AuthResponse) {
+  await AsyncStorage.setItem(AUTH_TOKEN_KEY, response.data.token);
+  return response.data;
 }
 
 function normalizeListBranch(branch: CafeBranch): CafeBranch {
@@ -348,4 +414,12 @@ export const api = {
   listAllCafes,
   getCafe: (id: string) =>
     get<CafeDetailResponse>(`v1/cafes/${encodeURIComponent(id)}`, undefined, responseCacheTtlMs),
+  register: async (username: string, password: string) => saveAuthResponse(await mutate<AuthResponse>('v1/auth/register', 'POST', { username, password })),
+  login: async (username: string, password: string) => saveAuthResponse(await mutate<AuthResponse>('v1/auth/login', 'POST', { username, password })),
+  logout: async () => { try { await mutate('v1/auth/logout', 'DELETE'); } catch {} try { await AsyncStorage.removeItem(AUTH_TOKEN_KEY); } catch {} },
+  me: () => mutate<{ data: { user: CafeUser } }>('v1/auth/me', 'GET'),
+  listHiddenCafeIds: () => mutate<{ data: string[] }>('v1/me/hides', 'GET'),
+  hideCafe: (id: string) => mutate<{ data: { hidden: boolean } }>(`v1/me/hides/${encodeURIComponent(id)}`, 'POST'),
+  unhideCafe: (id: string) => mutate<{ data: { hidden: boolean } }>(`v1/me/hides/${encodeURIComponent(id)}`, 'DELETE'),
+  reportCafe: (id: string, reason: ReportReason, details?: string) => mutate<{ data: { id: string; status: string } }>(`v1/cafes/${encodeURIComponent(id)}/reports`, 'POST', { reason, details }),
 };

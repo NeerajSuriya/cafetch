@@ -8,6 +8,7 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { Surface } from '@/components/ui/surface';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
+import { handleDiscoverTabPress } from '@/utils/discover-scroll';
 
 type TabIcon = 'discover' | 'saved' | 'map' | 'profile';
 type TabItem = {
@@ -46,7 +47,13 @@ export default function AppTabs() {
             const color = isActive ? theme.tabActiveIcon : theme.tabInactive;
 
             return (
-              <Link key={tab.href} href={tab.href} asChild>
+              <Link
+                key={tab.href}
+                href={tab.href}
+                asChild
+                onPress={(event) => {
+                  if (tab.icon === 'discover') handleDiscoverTabPress(pathname, event);
+                }}>
                 <Pressable
                   accessibilityLabel={tab.label}
                   accessibilityRole="tab"

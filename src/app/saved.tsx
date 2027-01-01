@@ -13,7 +13,15 @@ import { useFavorites } from '@/hooks/use-favorites';
 
 export default function SavedScreen() {
   const { favoriteIds, hasLoaded } = useFavorites();
-  const { cafes, isLoading, hasError, refresh } = useCatalogue();
+  const savedQueryIds = useMemo(
+    () => favoriteIds.filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)).join(','),
+    [favoriteIds]
+  );
+  const { cafes, isLoading, hasError, refresh } = useCatalogue({
+    ids: savedQueryIds,
+    enabled: hasLoaded,
+    loadAll: true,
+  });
   const savedIds = useMemo(() => new Set(favoriteIds), [favoriteIds]);
   const savedCafes = useMemo(
     () => cafes.filter((cafe) => savedIds.has(cafe.id)).map(toDiscoverCafe),

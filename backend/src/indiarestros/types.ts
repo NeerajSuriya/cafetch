@@ -159,6 +159,8 @@ export interface IndiaRestrosPlacesResponse {
     slug: string;
     state: string;
     state_slug: string;
+    city_slug?: string;
     count: number;
+    count_with_subareas?: number;
   }>;
 }

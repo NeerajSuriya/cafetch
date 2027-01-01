@@ -1,27 +1,30 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { CafeCard } from '@/components/cafe-card';
 import { CafeFilterSheet } from '@/components/cafe-filter-sheet';
+import { CafePagination } from '@/components/cafe-pagination';
 import { CafeSearchBar } from '@/components/cafe-search-bar';
 import { ThemedText } from '@/components/themed-text';
 import { ScreenContainer } from '@/components/ui/screen-container';
 import { Surface } from '@/components/ui/surface';
 import {
   countActiveDiscoverFilters,
-  filterDiscoverCafes,
   getAvailableAreas,
   getPopularAreas,
-  sortDiscoverCafes,
+  paginateDiscoverCafes,
   toDiscoverCafe,
 } from '@/features/discover/cafe-view-model';
+import { applyCatalogueCuration } from '@/features/curation/catalogue-curation';
 import { useCafeLocation } from '@/hooks/use-cafe-location';
-import { useCatalogue } from '@/hooks/use-catalogue';
+import { useCafeModeration } from '@/hooks/use-cafe-moderation';
+import { CATALOGUE_PAGE_SIZE, useCatalogue } from '@/hooks/use-catalogue';
 import { useCafeFilters } from '@/hooks/use-cafe-filters';
 import { useTheme } from '@/hooks/use-theme';
 import { getActiveCafeFilterLabels, getSortLabel } from '@/utils/cafe-filters';
+import { registerDiscoverScrollHandler } from '@/utils/discover-scroll';
 
 const icons = {
   arrow: { ios: 'arrow.up.right', android: 'north_east', web: 'north_east' },
@@ -31,29 +34,55 @@ const quickFilters = ['Rating', 'Budget', 'Parking'];
 
 export default function ExploreScreen() {
   const theme = useTheme();
-  const { scrollTop } = useLocalSearchParams<{ scrollTop?: string | string[] }>();
   const listRef = useRef<FlatList<ReturnType<typeof toDiscoverCafe>>>(null);
   const { filters, setFilters } = useCafeFilters();
-  const { cafes, isLoading, isRefreshing, hasError, isStale, refresh } = useCatalogue();
   const { location, state: locationState, requestLocation } = useCafeLocation();
+  const { hiddenIds, isHidden, unhideCafe } = useCafeModeration();
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
   const [showAllAreas, setShowAllAreas] = useState(false);
+  const [page, setPage] = useState(1);
   const activeFilterCount = countActiveDiscoverFilters(filters);
-  const discoverCafes = useMemo(() => cafes.map(toDiscoverCafe), [cafes]);
+  const tagFilter = filters.aestheticTags.join(',');
+  const hasLocation = location !== null;
+  const { cafes, isLoading, isRefreshing, hasError, isStale, refresh } = useCatalogue({
+    city: 'Chennai',
+    loadAll: true,
+    minRating: filters.minRating ?? undefined,
+    maxPriceLevel: filters.maxPriceLevel ?? undefined,
+    maxDistanceKm: hasLocation ? filters.maxDistanceKm ?? undefined : undefined,
+    tags: tagFilter || undefined,
+    parking: filters.parkingOnly ? true : undefined,
+    openNow: filters.openNow ? true : undefined,
+    latitude: location?.latitude,
+    longitude: location?.longitude,
+    sortBy: hasLocation || filters.sortBy !== 'nearest' ? filters.sortBy : 'recommended',
+  });
+  const discoverCafes = useMemo(
+    () => applyCatalogueCuration(cafes, { hideFromDiscover: true }).map(toDiscoverCafe),
+    [cafes]
+  );
   const allAreas = useMemo(() => getAvailableAreas(discoverCafes), [discoverCafes]);
   const popularAreas = useMemo(() => getPopularAreas(discoverCafes), [discoverCafes]);
   const displayedAreas = showAllAreas ? allAreas : popularAreas;
-  const filteredCafes = useMemo(
-    () => sortDiscoverCafes(filterDiscoverCafes(discoverCafes, filters, location), filters.sortBy, location),
-    [discoverCafes, filters, location]
+  const visibleCafes = useMemo(() => discoverCafes.filter((cafe) => !isHidden(cafe.id)), [discoverCafes, isHidden]);
+  const { data: filteredCafes, pagination } = useMemo(
+    () => paginateDiscoverCafes(visibleCafes, page, CATALOGUE_PAGE_SIZE),
+    [visibleCafes, page]
   );
   const activeLabels = getActiveCafeFilterLabels(filters);
 
   useEffect(() => {
-    if (scrollTop !== undefined) {
-      listRef.current?.scrollToOffset({ offset: 0, animated: true });
-    }
-  }, [scrollTop]);
+    setPage(1);
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [filters.minRating, filters.maxPriceLevel, filters.maxDistanceKm, tagFilter, filters.parkingOnly, filters.openNow, filters.sortBy, location?.latitude, location?.longitude]);
+
+  useEffect(
+    () =>
+      registerDiscoverScrollHandler(() => {
+        listRef.current?.scrollToOffset({ offset: 0, animated: true });
+      }),
+    []
+  );
 
   const header = (
     <>
@@ -124,6 +153,12 @@ export default function ExploreScreen() {
           );
         })}
       </ScrollView>
+      {hiddenIds.length > 0 ? (
+        <View style={styles.hiddenNotice}>
+          <ThemedText type="small" themeColor="textSecondary">A café is hidden from your Discover feed.</ThemedText>
+          <Pressable onPress={() => void unhideCafe(hiddenIds[0])} accessibilityRole="button"><ThemedText type="small" themeColor="accent">Undo</ThemedText></Pressable>
+        </View>
+      ) : null}
       {activeLabels.length > 0 || filters.sortBy !== 'recommended' ? (
         <View style={styles.activeLabels}>
           {[...activeLabels, `Sort: ${getSortLabel(filters.sortBy)}`].map((label) => (
@@ -222,7 +257,7 @@ export default function ExploreScreen() {
           Cafés to Explore
         </ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
-          {filteredCafes.length} {filteredCafes.length === 1 ? 'café' : 'cafés'}
+          {pagination.total} {pagination.total === '1' ? 'café' : 'cafés'}
         </ThemedText>
       </View>
       {isStale ? (
@@ -246,6 +281,18 @@ export default function ExploreScreen() {
         keyExtractor={(cafe) => cafe.id}
         renderItem={({ item }) => <CafeCard cafe={item} location={location} />}
         ListHeaderComponent={header}
+        ListFooterComponent={
+          <CafePagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            hasPrevious={pagination.hasPrevious}
+            hasNext={pagination.hasNext}
+            onPageChange={(nextPage) => {
+              setPage(nextPage);
+              listRef.current?.scrollToOffset({ offset: 0, animated: true });
+            }}
+          />
+        }
         ListEmptyComponent={
           isLoading ? (
             <View style={[styles.noCafes, { borderColor: theme.border }]}>
@@ -281,7 +328,7 @@ export default function ExploreScreen() {
         filters={filters}
         setFilters={setFilters}
         activeFilterCount={activeFilterCount}
-        resultCount={filteredCafes.length}
+        resultCount={Number(pagination.total) || 0}
         onClose={() => setFilterSheetVisible(false)}
       />
     </ScreenContainer>
@@ -299,6 +346,7 @@ const styles = StyleSheet.create({
   filterList: { gap: 8, paddingTop: 6, paddingBottom: 2 },
   filterChip: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 9 },
   activeLabels: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 9 },
+  hiddenNotice: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
   activeLabel: { borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5 },
   locationRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
   locationMessage: { flex: 1 },

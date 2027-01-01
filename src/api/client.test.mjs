@@ -8,6 +8,7 @@ import {
   ApiTimeoutError,
   api,
   buildApiUrl,
+  clearApiCache,
   getApiBaseUrl,
 } from './client.ts';
 
@@ -43,6 +44,19 @@ test('parses JSON responses and safely encodes cafe IDs', async () => {
   assert.equal(requestedUrl, 'https://api.example.test/v1/cafes/id%2Fwith%3Freserved');
 });
 
+test('resolves personally hidden café details with an ID-filtered catalogue request', async () => {
+  withBaseUrl('https://profile.example.test');
+  let requestedUrl = '';
+  globalThis.fetch = async (input) => {
+    requestedUrl = String(input);
+    return new Response(JSON.stringify({ data: [], pagination: { page: 1, pageSize: 100, total: '0', totalPages: '0' } }), { status: 200 });
+  };
+
+  await api.listCafes({ ids: 'branch-1,branch-2', pageSize: 100 });
+
+  assert.equal(requestedUrl, 'https://profile.example.test/v1/cafes?ids=branch-1%2Cbranch-2&pageSize=100');
+});
+
 test('normalizes deployed catalogue rows that omit photo summaries', async () => {
   withBaseUrl('https://catalogue-shape.example');
   globalThis.fetch = async () => new Response(JSON.stringify({
@@ -72,6 +86,39 @@ test('deduplicates and briefly caches identical catalogue requests', async () =>
   await api.listCafes();
 
   assert.equal(requests, 1);
+});
+
+test('clears cached catalogue responses when requested', async () => {
+  withBaseUrl('https://cache-clear.example');
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests += 1;
+    return new Response(JSON.stringify({ data: [], pagination: { page: 1, pageSize: 20, total: '0', totalPages: '0' } }), {
+      status: 200,
+    });
+  };
+
+  await api.listCafes();
+  await api.listCafes();
+  clearApiCache();
+  await api.listCafes();
+
+  assert.equal(requests, 2);
+});
+
+test('does not attach a JSON body header to bodyless mutations', async () => {
+  withBaseUrl('https://mutation-header.example');
+  let requestInit;
+  globalThis.fetch = async (_input, init) => {
+    requestInit = init;
+    return new Response(JSON.stringify({ data: { hidden: false } }), { status: 200 });
+  };
+
+  await api.unhideCafe('branch-1');
+
+  assert.equal(requestInit.method, 'DELETE');
+  assert.equal(requestInit.body, undefined);
+  assert.equal(requestInit.headers['Content-Type'], undefined);
 });
 
 test('retries transient failures for a cold-starting API', async () => {

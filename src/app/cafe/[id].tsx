@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { ApiError, api, type CafeDetailResponse } from '@/api/client';
+import { CafeActionsMenu } from '@/components/cafe-actions-menu';
 import { CafeImage } from '@/components/cafe-image';
 import { CafeLocationActions } from '@/components/cafe-location-actions';
 import { PhotoGalleryModal } from '@/components/photo-gallery-modal';
@@ -40,6 +41,7 @@ export default function CafeDetailsScreen() {
   const theme = useTheme();
   const { width: windowWidth } = useWindowDimensions();
   const galleryWidth = Math.min(Math.max(windowWidth - 48, 1), MaxContentWidth - 48);
+  const galleryHeight = galleryWidth * (2 / 3);
   const [cafe, setCafe] = useState<DetailCafe | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<'not-found' | 'request' | null>(null);
@@ -147,6 +149,7 @@ export default function CafeDetailsScreen() {
               <>
                 <FlatList
                   data={photos}
+                  style={StyleSheet.absoluteFill}
                   horizontal
                   pagingEnabled
                   initialNumToRender={1}
@@ -155,13 +158,14 @@ export default function CafeDetailsScreen() {
                   keyExtractor={(photo) => photo.id}
                   showsHorizontalScrollIndicator={false}
                   getItemLayout={(_data, index) => ({ length: galleryWidth, offset: galleryWidth * index, index })}
+                  onScroll={(event) => updatePhotoIndex(event, galleryWidth)}
                   onMomentumScrollEnd={(event) => updatePhotoIndex(event, galleryWidth)}
                   renderItem={({ item, index }) => (
                     <Pressable
                       accessibilityLabel={`Open photo ${index + 1} of ${photos.length} fullscreen`}
                       accessibilityRole="button"
                       onPress={() => setFullscreenVisible(true)}
-                      style={{ width: galleryWidth }}>
+                      style={{ width: galleryWidth, height: galleryHeight }}>
                       <CafeImage
                         uri={item.thumbnailUrl ?? item.imageUrl}
                         contentFit="cover"
@@ -184,6 +188,7 @@ export default function CafeDetailsScreen() {
           </View>
 
           <View style={styles.heroDetails}>
+            <View style={styles.titleRow}>
             <View style={styles.titleBlock}>
               <ThemedText type="title" style={styles.name}>
                 {cafe.cafe.name}
@@ -191,6 +196,8 @@ export default function CafeDetailsScreen() {
               <ThemedText type="default" themeColor="textSecondary">
                 {branchLocation}
               </ThemedText>
+            </View>
+            <CafeActionsMenu cafeId={cafe.id} cafeName={cafe.cafe.name} />
             </View>
 
             {cafe.ratingValue !== null || cafe.priceLevel !== null ? (
@@ -374,7 +381,13 @@ const styles = StyleSheet.create({
     padding: 20,
     gap: 14,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
   titleBlock: {
+    flex: 1,
     gap: 4,
   },
   name: {
